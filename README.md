@@ -14,11 +14,9 @@ A small web app for your own Spotify, on your phone and computer.
 
 ## What it does
 
-| | |
-|---|---|
-| **Now** | Play, pause and skip. **Bored, switch** moves you to another of your playlists. |
-| **Finds** | 10 new songs from artists close to the ones you pick. Keep or Skip. |
-| **Sort** | File each song you kept into one of your playlists with one tap. |
+- **Now:** Play, pause and skip. **Bored, switch** moves you to another of your playlists.
+- **Finds:** 10 new songs from artists close to the ones you pick. Keep or Skip.
+- **Sort:** File each song you kept into one of your playlists with one tap.
 
 Your phone and computer share one memory, so you can stop on one and carry on with the other.
 
@@ -37,13 +35,9 @@ Your phone and computer share one memory, so you can stop on one and carry on wi
 
 ## How it works
 
-```mermaid
-flowchart LR
-    You["Your phone and computer"] -->|"sign in, play, file songs"| Spotify
-    You -->|"picks and history"| Worker["Your Cloudflare Worker"]
-    Worker --> DB[("Your database")]
-    Worker -->|"artist lookups"| Deezer
-```
+1. Your browser signs in to Spotify, plays music and files songs there directly.
+2. Your own Cloudflare Worker keeps your picks and history, so your devices match.
+3. The Worker looks up similar artists and their songs on Deezer.
 
 Everything runs in your own free Cloudflare account. It is plain HTML, CSS and JavaScript, with no build step and nothing to install but Node.js.
 
