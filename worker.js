@@ -8,6 +8,16 @@ const read = async (env, user) => {
 const write = (env, user, data) => env.DB.prepare('INSERT INTO state (user, data) VALUES (?1, ?2) ON CONFLICT(user) DO UPDATE SET data = ?2')
   .bind(user, JSON.stringify(data)).run();
 
+// These grow on both devices, so they are joined entry by entry: an old copy never erases the other device's.
+// A removed entry is saved as `false`, not left out. The number is how many of the newest are kept.
+const JOINED = { keeps: 2000, filed: 300, judged: Infinity };
+function join(key, older, newer) {
+  if (Array.isArray(older) && Array.isArray(newer)) return [...new Set([...older, ...newer])];
+  if (!older || !newer || typeof older !== 'object' || typeof newer !== 'object') return newer;
+  const missing = Object.entries(older).filter(([k]) => !Object.hasOwn(newer, k));
+  return Object.fromEntries([...missing, ...Object.entries(newer)].slice(-JOINED[key]));
+}
+
 // Asking Spotify who you are uses its limit, so a token proven to be the owner's is trusted for an hour
 // (the longest it lives). Only a hash of it is kept, and refusals are never remembered.
 // The 'proof' row cannot clash with the owner's row.
@@ -39,10 +49,13 @@ async function sync(request, env) {
   const stored = await read(env, env.OWNER);
   let changed = false;
   for (const k of SYNCED) {
-    if (typeof mine?.[k]?.t === 'number' && (!stored[k] || mine[k].t > stored[k].t)) {
-      stored[k] = { v: mine[k].v, t: mine[k].t };
-      changed = true;
-    }
+    if (typeof mine?.[k]?.t !== 'number') continue;
+    const was = stored[k], sent = mine[k], newer = !was || sent.t > was.t;
+    if (!newer && !JOINED[k]) continue;
+    const v = was && JOINED[k] ? (newer ? join(k, was.v, sent.v) : join(k, sent.v, was.v)) : sent.v;
+    if (!newer && JSON.stringify(v) === JSON.stringify(was.v)) continue;
+    stored[k] = { v, t: newer ? sent.t : was.t };
+    changed = true;
   }
   if (changed) await write(env, env.OWNER, stored);
   return Response.json(stored);

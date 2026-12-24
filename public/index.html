@@ -23,7 +23,6 @@
   <symbol id="i-plus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></symbol>
-  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></symbol>
   <symbol id="i-note" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"/></symbol>
 </svg>
 
@@ -69,7 +68,7 @@
     <div class="nowgrid">
       <div class="from">
         <div><p id="fromlabel" class="sub"></p><p id="fromname"></p></div>
-        <button id="edit" class="glass circle" aria-label="Edit playlists"><svg aria-hidden="true"><use href="#i-more"/></svg></button>
+        <button id="listsbtn" class="glass capsule small" aria-haspopup="dialog">Playlists</button>
       </div>
       <div id="nowart" class="cover big"></div>
       <div class="nowctl">
@@ -123,6 +122,7 @@
             <button id="keep" class="solid capsule tall"><svg aria-hidden="true"><use href="#i-plus"/></svg>Keep</button>
           </div>
         </div>
+        <button id="fresh" class="glass capsule" hidden>New batch? Find 10 more</button>
         <div id="donebox" hidden>
           <h2 id="result" class="large"></h2>
           <div id="keptgrid"></div>
@@ -141,7 +141,7 @@
         <h2><span id="listtitle" class="wide">Up Next</span><span class="narrow">Checked</span></h2>
         <ul id="songs"></ul>
       </div>
-      <p class="note">Keep any? Skip = never suggest again. A week after your last batch, new ones load when you open this.</p>
+      <p class="note">Skip = never suggest again. Once a week you can add 10 more. Songs you have not checked stay.</p>
     </div>
   </section>
 
@@ -166,6 +166,18 @@
   <div class="addrow">
     <input id="seedname" aria-label="Add an artist" placeholder="Add another artist" maxlength="60" autocapitalize="words" autocorrect="off" enterkeyhint="done">
     <button id="addseed" class="glass capsule">Add</button>
+  </div>
+</dialog>
+
+<dialog id="lists" aria-labelledby="liststitle">
+  <div class="sheethead">
+    <h2 id="liststitle">Play a playlist</h2>
+    <button id="closelists" class="glass capsule small">Done</button>
+  </div>
+  <div id="listrows"></div>
+  <div class="stack sheetend">
+    <button id="wakeall" class="glass capsule" hidden>Wake all</button>
+    <button id="edit" class="quiet">Edit playlists</button>
   </div>
 </dialog>
 

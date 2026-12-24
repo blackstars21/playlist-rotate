@@ -23,6 +23,7 @@ async function readPlayer(why) {
       item: now.item, playing: !!now.is_playing, progress: now.progress_ms || 0, duration: now.item.duration_ms || 0,
       context: now.context, disallows: now.actions?.disallows || {}, readAt: Date.now()
     } : null;
+    follow(np?.context);
     render();
     // One more look when the song should be over. Not again if Spotify still reports the finished one.
     if (!(why === 'ended' && np?.item.uri === was && np.duration - np.progress < 5000)) whenOver();
@@ -95,6 +96,7 @@ const setPlaying = on => playback(async () => {
     if (!device) return say('Open Spotify first.', true);
     await api('PUT', '/me/player/play?device_id=' + encodeURIComponent(device.id));
     markPlaying(true);
+    if (where(device)) say(`Playing${where(device)}`);
   }
 });
 
@@ -118,9 +120,10 @@ function heard(song, context) {
 function playSong(song, body) {
   if (isLoaded(song.uri)) return setPlaying(!np.playing);
   return playback(async () => {
-    if (!await play(body, false)) return say('Open Spotify first.', true);
+    const device = await play(body, false);
+    if (!device) return say('Open Spotify first.', true);
     heard(song, body.context_uri);
-    say(`Playing ${song.name}`);
+    say(`Playing ${song.name}${where(device)}`);
   });
 }
 
@@ -175,9 +178,10 @@ function render() {
   tick();
 
   const next = pickNext();
-  $('bored').disabled = !next;
-  $('nextup').textContent = next ? next.name : 'All others resting';
-  $('chevron').toggleAttribute('hidden', !next);
+  const resting = !next && picks().some(p => p.rotate && isResting(p));
+  $('bored').disabled = !next && !resting;
+  $('nextup').textContent = next ? next.name : resting ? 'All others resting' : 'No other playlist';
+  $('chevron').toggleAttribute('hidden', !next && !resting);
   const before = load('undo', null);
   $('undo').hidden = !before || !picks().some(p => p.id === before.current);
   const t = load('tokens');

@@ -67,8 +67,10 @@ let returnedAt = 0;
 function back() {
   if (Date.now() - returnedAt < 2000) return;
   returnedAt = Date.now();
+  if (load('tokens')) resumePending(); // Keeps that could not be sent
   sync();
   returned();
 }
 document.addEventListener('visibilitychange', () => { document.visibilityState === 'hidden' ? sync() : back(); });
 window.addEventListener('focus', back);
+window.addEventListener('online', () => { if (load('tokens')) resumePending(); });

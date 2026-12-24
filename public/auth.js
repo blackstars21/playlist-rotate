@@ -39,6 +39,7 @@ async function tokenRequest(params) {
   if (!res.ok || !data.access_token) {
     const err = new Error('Spotify sign-in failed: ' + (data.error_description || res.status));
     err.code = data.error;
+    err.status = res.status;
     throw err;
   }
   return data;
@@ -60,6 +61,7 @@ async function handleRedirect() {
   history.replaceState(null, '', '/');
   if (q.has('error')) throw new Error('Sign-in cancelled.');
   if (q.get('state') !== sessionStorage.getItem('state')) throw new Error('Sign-in check failed. Try again.');
+  localStorage.removeItem('me'); // may be someone else now
   keepTokens(await tokenRequest({
     grant_type: 'authorization_code', code: q.get('code'), redirect_uri: REDIRECT,
     code_verifier: sessionStorage.getItem('verifier')
@@ -88,4 +90,4 @@ async function getToken() {
   return t && t.expiresAt - Date.now() > 60000 ? t.access : refresh();
 }
 
-function logout() { localStorage.removeItem('tokens'); }
+function logout() { localStorage.removeItem('tokens'); localStorage.removeItem('me'); }

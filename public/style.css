@@ -199,6 +199,12 @@ dialog[open]{animation:sheet .35s var(--ease)}
 @keyframes sheet{from{transform:translateY(100%)}}
 .sheethead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
 dialog .label{padding:8px 0}
+.listrow{display:flex;align-items:center;border-bottom:.5px solid rgba(255,255,255,.2)}
+.listrow:last-child{border-bottom:0}
+.choose{flex:1;min-width:0;display:flex;align-items:center;gap:12px;min-height:56px;text-align:left}
+.choose span{min-width:0}
+.choose small{display:block;font-size:13px;color:var(--dim)}
+.sheetend{margin-top:16px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chips button{padding:0 16px;border-radius:999px;background:rgba(255,255,255,.12);font-size:15px}
 .chips button[aria-pressed=true]{background:#fff;color:#141216;font-weight:600}

@@ -144,6 +144,7 @@ test('Sort says so on screen when it cannot load', async () => {
   a.run(`api = async () => { throw new Error('limit'); }; var shown = 0;
     $('keptlist').replaceChildren = (...parts) => { shown = parts.length; };`);
   a.set('tokens', { access: 'a', expiresAt: Date.now() + 3600000, scope: 'playlist-modify-public' });
+  a.set('keeps', { song: true });
   await assert.rejects(a.run('loadKept()'));
   assert.equal(a.run('shown'), 2);
 });
@@ -253,7 +254,7 @@ test('retrying a half-finished filing keeps Undo complete, and it stays waiting 
 test('Sort offers only songs you pressed Keep on', async () => {
   const a = await app(async () => json({}));
   a.run(`var liked = ['yes', 'skipped'].map(n => ({ track: { uri: n, name: n, artists: [{ name: 'x' }] } }));
-    api = async (method, path) => path === '/me' ? { id: 'me' } : { items: liked, next: null };
+    api = async (method, path) => path === '/me' ? { id: 'me' } : path.includes('contains') ? [true] : { items: liked, next: null };
     getAll = async () => []; renderKept = () => {};`);
   a.set('tokens', { access: 'a', expiresAt: Date.now() + 3600000, scope: 'playlist-modify-public' });
   a.set('keeps', { yes: true });
@@ -303,14 +304,14 @@ test('a failed like puts back only that song', async () => {
   a.run(`judge('one', 'keep'); judge('two', 'skip')`);
   const done = a.run(`judge('three', 'keep')`);
   await wait();
-  a.run(`gates.shift().fail(new Error('Failed to fetch'))`);
+  a.run(`gates.shift().fail(new Error('Spotify error 403: no'))`);
   await spotify.release();
   await done;
   assert.deepEqual(a.get('batch').map(s => s.mark), [null, 'skip', 'keep']);
   assert.deepEqual(a.get('judged').sort(), ['x|three', 'x|two']);
-  assert.deepEqual(a.get('keeps'), { three: true });
+  assert.deepEqual(a.get('keeps'), { one: false, three: { name: 'three', artist: 'x' } });
   assert.deepEqual(a.get('artistStats').x, { seen: 2, keep: 1 });
-  assert.equal(a.elements.status.textContent, 'Could not keep one. No connection. Try again.');
+  assert.equal(a.elements.status.textContent, 'Could not keep one. Spotify error 403: no');
 });
 
 test('a like still waiting when the app closed is sent on the next open', async () => {
@@ -460,7 +461,7 @@ test('no main playlist: a song goes only where you tap, with no "Just" row', asy
   a.run(`var liked = [{ track: { uri: 'song', name: 'n', artists: [{ name: 'x' }] } }];
     var calls = [];
     api = async (method, path) => { calls.push(method + ' ' + path.split('?')[0]);
-      return path === '/me' ? { id: 'me' } : path.startsWith('/me/tracks') ? { items: liked, next: null } : null; };
+      return path === '/me' ? { id: 'me' } : path.includes('contains') ? [true] : path.startsWith('/me/tracks') ? { items: liked, next: null } : null; };
     getAll = async path => path.startsWith('/me/playlists')
       ? [{ id: 'list', name: 'Mine', owner: { id: 'me' } }, { id: 'blank', name: '', owner: { id: 'me' } }] : [];`);
   a.set('tokens', { access: 'a', expiresAt: Date.now() + 3600000, scope: 'playlist-modify-public' });
@@ -507,4 +508,139 @@ test('the title filter drops other versions, not songs that mention a language',
   for (const t of ['English Summer Rain', 'Chinese Satellite', 'Japanese Denim', 'French Kiss', 'Livewire', 'Plain Song']) {
     assert.equal(bad(t), false, t);
   }
+});
+
+test('Keeps made without a connection stay, and are sent when it is back', async () => {
+  const a = await app(async () => json({}));
+  a.run(`var calls = [], offline = true;
+    api = async (method, path) => { if (offline) throw new TypeError('Failed to fetch'); calls.push(method + ' ' + decodeURIComponent(path)); return null; };`);
+  a.set('batch', [song('one'), song('two')]);
+  a.set('keeps', {});
+  await a.run(`judge('one', 'keep')`);
+  await a.run(`judge('two', 'keep')`);
+  assert.deepEqual(a.get('batch').map(s => s.mark), ['keep', 'keep']);
+  assert.equal(a.get('pending').length, 2);
+  assert.match(a.elements.status.textContent, /Saved here\. 2 changes go/);
+  a.run('offline = false; back()');
+  await a.run('settled()');
+  assert.deepEqual([...a.run(`calls.filter(c => c.startsWith('PUT'))`)], ['PUT /me/library?uris=one', 'PUT /me/library?uris=two']);
+  assert.deepEqual(a.get('pending'), []);
+});
+
+test('a slow-down without a readable time is asked once, then left alone', async () => {
+  let sent = 0;
+  const a = await app(async url => String(url).includes('api.spotify') ? (sent++, new Response('{}', { status: 429 })) : json({}));
+  sent = 0;
+  await assert.rejects(a.run(`api('GET', '/me/tracks')`), /1 min/);
+  await assert.rejects(a.run(`api('GET', '/me/tracks')`), /1 min/);
+  assert.equal(sent, 1);
+});
+
+// A search where every artist has one song; Spotify refuses once `limit` searches are used.
+function search(a, limit) {
+  a.run(`var searches = 0, limit = ${limit}, filled = [];
+    knownSongs = async () => new Set();
+    rankArtists = async () => ({ missing: [], artists: Array.from({ length: 20 }, (_, i) => ({ id: i, name: 'a' + i })) });
+    deezer = async path => [{ title: 't', artist: { id: Number(path.split('/')[1]) } }];
+    onSpotify = async artist => { if (searches >= limit) throw Object.assign(new Error('limit'), { status: 429 });
+      searches++; return { uri: artist, name: 't', artists: [{ name: artist }] }; };
+    fillPlaylist = async uris => { filled = uris; };`);
+  a.set('seeds', Array.from({ length: 10 }, (_, i) => 's' + i));
+}
+
+test('a search cut off halfway carries on from the songs it found', async () => {
+  const a = await app(async () => json({}));
+  search(a, 7);
+  await assert.rejects(a.run('findSongs()'), /7 found so far/);
+  assert.equal(a.get('batch'), null);
+  a.run('limit = 100');
+  await a.run('findSongs()');
+  assert.equal(a.run('searches'), 10);
+  assert.equal(new Set(a.get('batch').map(s => s.uri)).size, 10);
+  assert.equal(a.get('found'), null);
+});
+
+test('opening Finds never searches by itself, and a new batch keeps unchecked songs', async () => {
+  const a = await app(async () => json({}));
+  search(a, 100);
+  a.set('batch', [{ ...song('done'), mark: 'skip' }, song('open')]);
+  a.set('batchAt', Date.now() - 8 * 86400000);
+  await a.run('openFinds()');
+  assert.equal(a.run('searches'), 0);
+  assert.equal(a.elements.fresh.hidden, false);
+  await a.run('findSongs()');
+  assert.equal(a.get('batch')[0].uri, 'open');
+  assert.equal(a.get('batch').length, 11);
+  assert.equal(a.run('filled.length'), 11);
+  assert.equal(a.elements.fresh.hidden, true);
+});
+
+test('Bored rests what is really playing, and nothing when that is not yours', async () => {
+  const a = await app(async () => json({}));
+  a.run(`var context, sent = []; pickDevice = async () => { sent.push('devices'); return { id: 'd' }; };
+    api = async (method, path) => path === '/me/player' ? { device: { id: 'd', is_active: true }, context } : null;`);
+  const three = ['a', 'b', 'c'].map(id => ({ id, uri: 'uri-' + id, name: id, rotate: true, lastPlayed: 0, restUntil: 0 }));
+  a.set('picks', three);
+  a.set('current', 'a');
+  a.run(`context = { uri: 'uri-c' }`);
+  await a.run('bored()');
+  assert.deepEqual(a.get('picks').filter(p => p.restUntil).map(p => p.id), ['c']);
+  assert.equal(a.run('sent.length'), 0); // the device was already known
+  a.set('picks', three);
+  a.run(`context = { uri: 'someone-elses' }`);
+  await a.run('bored()');
+  assert.deepEqual(a.get('picks').filter(p => p.restUntil), []);
+});
+
+test('waking or playing a resting playlist ends its rest', async () => {
+  const a = await app(async () => json({}));
+  a.run(`play = async () => ({ id: 'd', name: 'Kitchen', is_active: false })`);
+  const later = Date.now() + 1e9;
+  a.set('picks', ['a', 'b', 'c'].map(id => ({ id, uri: id, name: id, rotate: true, lastPlayed: 0, restUntil: later })));
+  a.run(`wake(['a'])`);
+  await a.run(`start(picks()[1])`);
+  assert.deepEqual(a.get('picks').map(p => p.restUntil), [0, 0, later]);
+  assert.equal(a.elements.status.textContent, 'Playing b on Kitchen');
+});
+
+test('with nothing active a phone or computer is used before a speaker', async () => {
+  const a = await app(async () => json({}));
+  a.run(`api = async () => ({ devices: [{ id: 'tv', type: 'Speaker' }, { id: 'pc', type: 'Computer' }] })`);
+  assert.equal((await a.run('pickDevice()')).id, 'pc');
+});
+
+test('Sort asks about keeps by song, 40 at a time, and an empty Sort asks nothing', async () => {
+  const a = await app(async () => json({}));
+  a.run(`var calls = []; renderKept = () => {}; getAll = async () => { calls.push('lists'); return []; };
+    api = async (method, path) => { calls.push(path.split('?')[0]);
+      return path === '/me' ? { id: 'me' } : decodeURIComponent(path).split('uris=')[1].split(',').map(uri => uri !== 'k3'); };`);
+  a.set('tokens', { access: 'a', expiresAt: Date.now() + 3600000, scope: 'playlist-modify-public' });
+  a.set('keeps', {});
+  await a.run('loadKept()');
+  assert.equal(a.run('calls.length'), 0);
+  a.set('keeps', Object.fromEntries(Array.from({ length: 50 }, (_, i) => ['k' + i, { name: 'n' + i, artist: 'x' }])));
+  await a.run('loadKept()');
+  assert.deepEqual([...a.run('calls')], ['/me/library/contains', '/me/library/contains', '/me', 'lists']);
+  assert.equal(a.run('kept.length'), 49);
+  assert.equal(a.run('kept[0].name'), 'n49');
+});
+
+test('worker: an old copy never erases keeps, and removals stay removed', async t => {
+  const rows = new Map();
+  const DB = { prepare: () => ({ bind: (user, data) => ({
+    first: async () => rows.has(user) ? { data: rows.get(user) } : null, run: async () => rows.set(user, data)
+  }) }) };
+  t.mock.method(globalThis, 'fetch', async () => json({ id: 'me' }));
+  const send = async body => (await worker.fetch(new Request('http://test/sync', {
+    method: 'POST', headers: { Authorization: 'Bearer t' }, body: JSON.stringify(body)
+  }), { DB, OWNER: 'me' })).json();
+  await send({ keeps: { v: { a: true, b: true }, t: 100 }, judged: { v: ['a', 'b'], t: 100 }, current: { v: 'x', t: 100 } });
+  const out = await send({ keeps: { v: { z: true }, t: 200 }, judged: { v: ['z'], t: 200 }, current: { v: 'y', t: 50 } });
+  assert.deepEqual(out.keeps, { v: { a: true, b: true, z: true }, t: 200 });
+  assert.deepEqual(out.judged.v, ['a', 'b', 'z']);
+  assert.equal(out.current.v, 'x');
+  const late = await send({ keeps: { v: { late: true, z: true }, t: 150 } }); // made offline, arrives after
+  assert.deepEqual(late.keeps, { v: { late: true, a: true, b: true, z: true }, t: 200 });
+  const gone = await send({ keeps: { v: { a: false }, t: 300 } });
+  assert.equal(gone.keeps.v.a, false);
 });

@@ -109,15 +109,37 @@ async function likedSongs(old) {
 
 async function findSongs() {
   if (seeds().length < MIN_SEEDS) return say(`Pick ${MIN_SEEDS} or more artists first.`);
+  resumePending();
   await settled(); // queued likes must be in before likes are read
   const known = await knownSongs();
   const { artists, missing } = await rankArtists();
   const done = new Set(load('judged', []));
   batch().forEach(s => done.add(s.key)); // a new batch never repeats the last one
-  const picked = [];
+  // Each song is saved as it is found, so a search that Spotify cuts off carries on from there.
+  const picked = load('found', []).filter(s => !done.has(s.key) && !known.has(s.key));
+  try {
+    await searchSongs(artists, picked, done, known);
+    if (!picked.length) return say('Nothing new found. Add more artists.');
+    const open = batch().filter(s => !s.mark); // not checked yet: they stay, in front
+    const songs = [...open, ...picked];
+    await fillPlaylist(songs.map(s => s.uri));
+    save('batch', songs);
+  } catch (e) {
+    if (!picked.length) throw e;
+    throw Object.assign(new Error(`${picked.length} found so far, saved for the next try. ${problem(e)}`), { code: e.code, status: e.status });
+  }
+  localStorage.removeItem('found');
+  save('batchAt', Date.now());
+  renderFinds();
+  say(`${picked.length} new songs ready.` + (missing.length ? ` Not found: ${missing.join(', ')}.` : ''));
+}
+
+// Adds songs to `picked` until there are enough.
+async function searchSongs(artists, picked, done, known) {
   let tried = 0;
   for (const artist of artists) {
     if (picked.length >= BATCH || tried >= 30) break;
+    if (picked.some(s => s.artist === artist.name)) continue; // one song per artist
     tried++;
     say(`Finding songs: ${picked.length} of ${BATCH}`);
     const tracks = (await deezer('top/' + artist.id))
@@ -126,21 +148,14 @@ async function findSongs() {
     for (const t of shuffled(tracks.length > 6 ? tracks.slice(3) : tracks).slice(0, 3)) {
       const match = await onSpotify(artist.name, t.title);
       if (!match || trackKeys(match).some(k => known.has(k))) continue;
-      const [liked] = await api('GET', '/me/library/contains?uris=' + encodeURIComponent(match.uri));
-      if (liked) continue; // hearts only hide songs you already have
       picked.push({
         uri: match.uri, name: match.name, artist: artist.name, key: songKey(artist.name, t.title), mark: null,
         image: match.album?.images?.[0]?.url, url: match.external_urls?.spotify
       });
-      break; // one song per artist
+      save('found', picked);
+      break;
     }
   }
-  if (!picked.length) return say('Nothing new found. Add more artists.');
-  await fillPlaylist(picked.map(s => s.uri));
-  save('batch', picked);
-  save('batchAt', Date.now());
-  renderFinds();
-  say(`${picked.length} new songs ready.` + (missing.length ? ` Not found: ${missing.join(', ')}.` : ''));
 }
 
 async function fillPlaylist(uris) {
@@ -195,9 +210,13 @@ function setMark(song, from, to) {
   const keeps = load('keeps', null); // not there yet: Sort fills it in on first open
   if (keeps) {
     const { [song.uri]: was, ...others } = keeps;
-    save('keeps', to === 'keep' ? { ...others, [song.uri]: true } : others);
+    if (to === 'keep') save('keeps', { ...others, [song.uri]: about(song) });
+    else if (was) save('keeps', { ...others, [song.uri]: false }); // `false`, so another device's copy does not bring it back
   }
 }
+
+// What Sort needs to show a song without asking Spotify.
+const about = ({ name, artist, image, url }) => ({ name, artist, ...(image && { image }), ...(url && { url }) });
 
 const pastTense = mark => mark === 'keep' ? 'Kept' : 'Skipped';
 
@@ -215,7 +234,7 @@ function judge(uri, mark) {
     const last = jobs.filter(j => j.uri === uri).pop();
     // Opposite changes that have not been sent cancel out.
     if (last && !last.started && last.like !== like) jobs.splice(jobs.indexOf(last), 1);
-    else jobs.push({ id: Date.now() + Math.random(), uri, like, from, to: mark, song: { uri, name: song.name, artist: song.artist, key: song.key } });
+    else jobs.push({ id: Date.now() + Math.random(), uri, like, from, to: mark, song: { uri, key: song.key, ...about(song) } });
     save('pending', jobs);
   }
   wantPlay = mark ? uri : null;
@@ -225,7 +244,10 @@ function judge(uri, mark) {
   return drain();
 }
 
-// Sends one waiting like or unlike. False means stop and keep it for later.
+let stalled = false; // Spotify could not be reached, so the queue waits
+
+// Sends one waiting like or unlike. False means stop and keep it for later: coming back to the app,
+// getting a connection or the next tap tries again.
 async function send(job, lost) {
   save('pending', pending().map(j => j.id === job.id ? { ...j, started: true } : j));
   const uris = '/me/library?uris=' + encodeURIComponent(job.uri);
@@ -243,6 +265,7 @@ async function send(job, lost) {
       say(problem(e));
       return false;
     }
+    if (passing(e)) { stalled = true; return false; }
     // A like that never happened needs no unlike.
     dropJobs(j => j.id === job.id || (job.like && j.uri === job.uri && !j.like));
     const now = batch().find(s => s.uri === job.uri);
@@ -259,11 +282,13 @@ async function send(job, lost) {
 async function work() {
   await null; // let the tap finish first
   const lost = [];
-  let trouble;
+  let trouble, last;
+  stalled = false;
   for (;;) {
     const job = pending()[0];
     if (job) {
       if (await send(job, lost)) continue;
+      last = wantPlay;
       wantPlay = null;
       break;
     }
@@ -278,6 +303,9 @@ async function work() {
   if (lost.length) {
     const what = lost.every(l => l.like) ? 'keep' : 'save';
     say(`Could not ${what} ${lost.map(l => l.name).join(', ')}. ${lost[lost.length - 1].why}`);
+  } else if (stalled && last) {
+    const n = pending().length;
+    say(`Saved here. ${n === 1 ? '1 change goes' : `${n} changes go`} to Spotify when it answers again.`, false, () => judge(last, null));
   } else if (trouble) say(problem(trouble));
   await sync();
 }
@@ -301,10 +329,11 @@ async function playAfter(uri) {
   // Already listening to a different find: leave it alone, unless you just judged that one too.
   const playing = now?.item?.linked_from?.uri || now?.item?.uri;
   if (now?.is_playing && now.context?.uri === list.uri && playing !== uri && !tapped.has(playing)) return note('');
-  if (!await play({ context_uri: list.uri, offset: { uri: next.uri } }, false)) return note('Open Spotify to hear the next one.');
+  const device = await play({ context_uri: list.uri, offset: { uri: next.uri } }, false, null, now?.device);
+  if (!device) return note('Open Spotify to hear the next one.');
   heard(next, list.uri);
   readSoon();
-  if (!wantPlay) note(`Playing ${next.name}`);
+  if (!wantPlay) note(`Playing ${next.name}${where(device)}`);
 }
 
 function renderSeedCount() {
@@ -368,6 +397,7 @@ function renderFinds() {
   $('card').hidden = !song;
   if (done && $('donebox').hidden) doneAt = Date.now();
   $('donebox').hidden = !done;
+  $('fresh').hidden = !song || Date.now() - load('batchAt', Date.now()) < 7 * DAY;
   $('firstrun').hidden = songs.length > 0;
 
   if (song) {
@@ -414,17 +444,11 @@ function renderFinds() {
   if (onList) (back || $('skip')).focus?.();
 }
 
-// A week after the last batch, opening New finds fetches the next one.
-// shortcut: runs while the app is open, not on a server timer, so your Spotify sign-in never leaves your devices.
+// A search costs many Spotify requests, so it only starts when you ask. After a week a button offers it.
 async function openFinds() {
+  if (batch().length && !load('batchAt', null)) save('batchAt', Date.now()); // batch from before weekly finds
   renderSeeds();
   renderFinds();
-  if (!batch().length || seeds().length < MIN_SEEDS || $('findsbody').hidden) return;
-  const at = load('batchAt', null);
-  if (!at) return save('batchAt', Date.now()); // batch from before weekly finds
-  if (Date.now() - at < 7 * DAY) return;
-  save('batchAt', Date.now()); // saved first, so a failed search does not rerun on every visit
-  await findSongs();
 }
 
 const choose = mark => () => {
@@ -443,15 +467,10 @@ $('findplay').onclick = () => {
 };
 $('tofile').onclick = afterDone(() => showTab('file'));
 $('findmore').onclick = afterDone(() => run(findSongs));
-$('find').onclick = () => run(findSongs);
+$('find').onclick = $('fresh').onclick = () => run(findSongs);
 $('artistsbtn').onclick = $('pickartists').onclick = () => { renderSeeds(); $('artists').showModal(); };
 $('closeartists').onclick = () => $('artists').close();
-// A tap outside the sheet closes it.
-$('artists').onclick = e => {
-  const box = $('artists').getBoundingClientRect?.();
-  if (e.target !== $('artists') || !box) return;
-  if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) $('artists').close();
-};
+closeOutside($('artists'));
 $('addseed').onclick = addSeed;
 $('seedname').onkeydown = e => { if (e.key === 'Enter') addSeed(); };
 $('findsauthbtn').onclick = () => run(login);

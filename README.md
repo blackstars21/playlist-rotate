@@ -14,7 +14,7 @@ A small web app for your own Spotify, on your phone and computer.
 
 ## What it does
 
-- **Now:** Play, pause and skip. **Bored, switch** moves you to another of your playlists.
+- **Now:** Play, pause and skip. **Bored, switch** moves you to another of your playlists. The one you left rests for two weeks; **Playlists** lets you play any of them or wake a resting one.
 - **Finds:** 10 new songs from artists close to the ones you pick. Keep or Skip.
 - **Sort:** File each song you kept into one of your playlists with one tap.
 

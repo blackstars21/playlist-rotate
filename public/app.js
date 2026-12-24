@@ -41,9 +41,13 @@ function hideToast() {
   else say('');
 }
 
+const OFFLINE = /Failed to fetch|Load failed|NetworkError/;
+// Nothing wrong with the request itself, so the same one can work later.
+const passing = e => e.status === 429 || e.status >= 500 || e.name === 'TimeoutError' || OFFLINE.test(e.message);
+
 const problem = e => e.code === 'invalid_grant' ? 'Signed out. Connect Spotify again.'
   : e.name === 'TimeoutError' ? 'That took too long. Try again.'
-  : /Failed to fetch|Load failed|NetworkError/.test(e.message) ? 'No connection. Try again.' : e.message;
+  : OFFLINE.test(e.message) ? 'No connection. Try again.' : e.message;
 
 const calm = () => !window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches;
 
@@ -264,22 +268,29 @@ function pickNext() {
     .sort((a, b) => a.lastPlayed - b.lastPlayed)[0];
 }
 
-// Plays a picked playlist and records it only if Spotify accepted.
-async function start(target, resume) {
-  let ok;
+// Remembers which of your playlists is really playing, also when you switched in Spotify itself.
+function follow(context) {
+  const playing = context?.uri && picks().find(p => p.uri === context.uri);
+  if (playing) save('current', playing.id);
+  return playing;
+}
+
+// Plays a picked playlist and records it only if Spotify accepted. Returns the device.
+async function start(target, resume, known) {
+  let device;
   try {
-    ok = await play({ context_uri: target.uri }, true, resume ? target.uri : null);
+    device = await play({ context_uri: target.uri }, true, resume ? target.uri : null, known);
   } catch (e) {
     // "No active device" and "Device not found" say nothing about the playlist.
     if ([400, 403, 404].includes(e.status) && !/device/i.test(e.message)) failed.add(target.id);
     throw e;
   }
-  if (!ok) { say('Open Spotify first.', true); return false; }
-  save('picks', picks().map(p => p.id === target.id ? { ...p, lastPlayed: Date.now() } : p));
+  if (!device) { say('Open Spotify first.', true); return false; }
+  save('picks', picks().map(p => p.id === target.id ? { ...p, lastPlayed: Date.now(), restUntil: 0 } : p));
   save('current', target.id);
   readSoon();
-  say('Playing ' + target.name);
-  return true;
+  say(`Playing ${target.name}${where(device)}`);
+  return device;
 }
 
 function nothingToPick() {
@@ -293,15 +304,63 @@ async function playCurrent() {
   if (next) await start(next); else nothingToPick();
 }
 
+// Rests the playlist that is really playing. Nothing playing, or not one of yours: nothing rests.
 async function bored() {
+  const now = await api('GET', '/me/player');
+  const playing = follow(now?.context);
   const before = { picks: picks(), current: load('current', null) };
   const next = pickNext();
   if (!next) return nothingToPick();
-  if (!await start(next)) return;
-  save('picks', picks().map(p => p.id === before.current ? { ...p, restUntil: Date.now() + REST_DAYS * DAY } : p));
+  const device = await start(next, false, now?.device);
+  if (!device) return;
+  if (playing) save('picks', picks().map(p => p.id === playing.id ? { ...p, restUntil: Date.now() + REST_DAYS * DAY } : p));
   save('undo', { ...before, next: next.id });
   const old = before.picks.find(p => p.id === before.current);
-  if (old) say(`Playing ${next.name}. ${old.name} rests 2 weeks.`, false, () => run(undo));
+  if (old) say(`Playing ${next.name}${where(device)}.` + (playing ? ` ${playing.name} rests 2 weeks.` : ''), false, () => run(undo));
+}
+
+const isResting = p => p.restUntil > Date.now();
+
+function wake(ids) {
+  save('picks', picks().map(p => ids.includes(p.id) ? { ...p, restUntil: 0 } : p));
+  renderLists();
+  render();
+}
+
+// The Playlists sheet: tap one to play it, wake the resting ones.
+function renderLists() {
+  $('listrows').replaceChildren(...picks().map(p => {
+    const days = Math.ceil((p.restUntil - Date.now()) / DAY);
+    const note = isResting(p) ? `Resting, ${days} ${days === 1 ? 'day' : 'days'} left` : '';
+    const choose = button('', () => {
+      if (busy) return;
+      $('lists').close();
+      run(() => start(p));
+    }, 'choose');
+    choose.append(cover(p.image, 'thumb'), el('span', '', p.name, ...(note ? [el('small', '', note)] : [])));
+    const row = el('div', 'listrow', choose);
+    if (note) {
+      const up = button('Wake', () => wake([p.id]), 'quiet');
+      up.setAttribute('aria-label', `Wake ${p.name}`);
+      row.append(up);
+    }
+    return row;
+  }));
+  $('wakeall').hidden = !picks().some(isResting);
+}
+
+function openLists() {
+  renderLists();
+  $('lists').showModal();
+}
+
+// A tap outside a sheet closes it.
+function closeOutside(sheet) {
+  sheet.onclick = e => {
+    const box = sheet.getBoundingClientRect?.();
+    if (e.target !== sheet || !box) return;
+    if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) sheet.close();
+  };
 }
 
 async function undo() {
@@ -349,10 +408,14 @@ async function boot() {
 }
 
 $('signin').onclick = $('reauthbtn').onclick = () => run(login);
-$('edit').onclick = () => run(openPicker);
+$('listsbtn').onclick = openLists;
+$('closelists').onclick = () => $('lists').close();
+$('wakeall').onclick = () => wake(picks().map(p => p.id));
+closeOutside($('lists'));
+$('edit').onclick = () => { $('lists').close(); run(openPicker); };
 $('done').onclick = async () => { await run(async () => { savePicks(); show('main'); }); showTab(tab); };
 $('play').onclick = () => run(playCurrent);
-$('bored').onclick = () => run(bored);
+$('bored').onclick = () => pickNext() ? run(bored) : openLists(); // all resting: wake one there
 $('undo').onclick = () => run(undo);
 $('retry').onclick = () => run(lastAction);
 for (const t in TABS) $('tab-' + t).onclick = () => showTab(t);

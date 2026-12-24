@@ -16,49 +16,93 @@ async function loadKept() {
     await readKept();
   } catch (e) {
     // The pop-up goes away, so the screen itself has to say it and offer another go.
-    $('keptlist').replaceChildren(el('div', 'mid', el('h1', 'section', 'Could not load your songs')),
-      el('div', 'stack', button('Try again', () => run(loadKept), 'solid capsule')));
+    const again = button('Try again', () => run(loadKept), 'solid capsule');
+    const left = e.until - Date.now();
+    if (left > 0) { // Spotify named a time: trying sooner cannot work
+      again.disabled = true;
+      setTimeout(() => { again.disabled = false; }, Math.min(left, DAY));
+    }
+    $('keptlist').replaceChildren(el('div', 'mid', el('h1', 'section', 'Could not load your songs'), el('p', '', problem(e))),
+      el('div', 'stack', again));
     throw e;
   }
 }
 
+// Filed for good. `unliked: false` is a filing that failed halfway, so the song is still waiting.
+const isFiled = entry => !!entry && entry.unliked !== false;
+
 async function readKept() {
+  resumePending();
   await settled(); // queued likes must be in before likes are read
   $('fileauth').hidden = canFile();
   $('keptlist').hidden = !canFile();
   inPlaylist.clear(); // you may have changed playlists in Spotify since
   if (!canFile()) return;
   say('Loading kept songs…');
-  const me = (await api('GET', '/me')).id;
-  const ticked = new Set(picks().map(p => p.id));
-  const mine = (await getAll('/me/playlists?limit=50')).filter(p => p && (p.owner?.id === me || p.collaborative));
-  owned = mine.filter(p => ticked.has(p.id));
-  main = (MAIN && mine.find(p => p.name === MAIN)) || null;
-  // Kept = still liked, and you pressed Keep on it. Newest 200 likes are enough to catch recent keeps.
-  const likedItems = [];
-  for (const offset of [0, 50, 100, 150]) {
-    const page = await api('GET', `/me/tracks?limit=50&offset=${offset}`);
-    likedItems.push(...page.items);
-    if (!page.next) break;
+  // Kept = you pressed Keep on it, and it is still liked. Asked by song, so old keeps are found too.
+  const keeps = load('keeps', null) || await firstKeeps();
+  const filed = load('filed', {});
+  const unsent = new Set(pending().map(j => j.uri)); // not liked yet, so it cannot be filed yet
+  const uris = Object.keys(keeps).filter(uri => keeps[uri] && !isFiled(filed[uri]) && !unsent.has(uri));
+  const liked = [];
+  for (let i = 0; i < uris.length; i += 40) { // the most Spotify takes at once
+    const some = uris.slice(i, i + 40);
+    const yes = await api('GET', '/me/library/contains?uris=' + encodeURIComponent(some.join(',')));
+    liked.push(...some.filter((_, n) => yes?.[n]));
   }
-  const liked = likedItems.map(i => i.track).filter(Boolean);
-  const keeps = load('keeps', null) || firstKeeps(liked);
-  kept = liked.filter(t => keeps[t.uri] || keeps[t.linked_from?.uri])
-    .map(t => ({ uri: t.uri, name: t.name, artist: t.artists[0].name, image: t.album?.images?.[0]?.url, url: t.external_urls?.spotify }));
+  const songs = await withDetails(keeps, liked);
+  kept = liked.reverse().map(uri => ({ uri, ...songs[uri] })); // newest first
   // Filed songs are no longer liked, so the latest ones come from the filing record, for Undo.
-  const listed = new Set(kept.map(s => s.uri));
-  for (const [uri, where] of Object.entries(load('filed', {})).slice(-SHOW_FILED)) {
-    if (where.song && !listed.has(uri)) kept.push({ uri, ...where.song });
+  for (const [uri, entry] of Object.entries(filed).filter(([, f]) => f).slice(-SHOW_FILED)) {
+    if (entry.song && !liked.includes(uri)) kept.push({ uri, ...entry.song });
   }
+  if (kept.length) await readLists(); // nothing to file needs no playlists
   renderKept();
   say('');
 }
 
+async function readLists() {
+  const me = load('me', null) || (await api('GET', '/me')).id;
+  save('me', me);
+  const ticked = new Set(picks().map(p => p.id));
+  const mine = (await getAll('/me/playlists?limit=50')).filter(p => p && (p.owner?.id === me || p.collaborative));
+  owned = mine.filter(p => ticked.has(p.id));
+  main = (MAIN && mine.find(p => p.name === MAIN)) || null;
+}
+
+const trackInfo = t => about({ name: t.name, artist: t.artists[0].name, image: t.album?.images?.[0]?.url, url: t.external_urls?.spotify });
+
+// Goes through Liked Songs, newest first, until `visit` returns true or `pages` have been read.
+async function eachLike(visit, pages = Infinity) {
+  for (let path = '/me/tracks?limit=50', n = 0; path && n < pages; n++) {
+    const page = await api('GET', path);
+    for (const { track } of page.items) if (track && visit(track)) return;
+    path = page.next;
+  }
+}
+
+// Keeps saved before their names were have only `true`. Looked up once in Liked Songs, then remembered.
+async function withDetails(keeps, uris) {
+  const found = {};
+  const need = new Set(uris.filter(uri => keeps[uri] === true));
+  if (!need.size) return keeps;
+  for (const s of batch()) if (need.delete(s.uri)) found[s.uri] = about(s);
+  if (need.size) await eachLike(t => {
+    for (const uri of [t.uri, t.linked_from?.uri]) if (need.delete(uri)) found[uri] = trackInfo(t);
+    return !need.size;
+  });
+  for (const uri of need) found[uri] = { name: 'Kept song', artist: '' };
+  const all = { ...load('keeps', {}), ...found };
+  save('keeps', all);
+  return all;
+}
+
 // Keeps were not recorded before, and `judged` mixes them with Skips. Once, take what Sort showed until now.
-function firstKeeps(liked) {
-  const found = new Set(load('judged', []));
-  const keeps = Object.fromEntries(liked.filter(t => trackKeys(t).some(k => found.has(k))).map(t => [t.uri, true]));
-  for (const s of batch()) if (s.mark === 'keep') keeps[s.uri] = true;
+async function firstKeeps() {
+  const judged = new Set(load('judged', []));
+  const keeps = {};
+  if (judged.size) await eachLike(t => { if (trackKeys(t).some(k => judged.has(k))) keeps[t.uri] = trackInfo(t); }, 4);
+  for (const s of batch()) if (s.mark === 'keep') keeps[s.uri] = about(s);
   save('keeps', keeps);
   return keeps;
 }
@@ -94,6 +138,8 @@ async function addTo(uri, playlistId) {
   // It has a home now, so it leaves Liked Songs.
   await api('DELETE', '/me/library?uris=' + encodeURIComponent(uri));
   record({ unliked: true });
+  const keeps = load('keeps', null);
+  if (keeps?.[uri]) save('keeps', { ...keeps, [uri]: false });
   const done = added.length ? `Added to ${added.map(p => p.name).join(' + ')}.` : `Already in ${targets.map(p => p.name).join(' and ')}.`;
   say(`${done} Removed from Liked.`, false, () => undoFiling(uri));
 }
@@ -108,16 +154,18 @@ async function songsIn(id) {
 
 // `relike` is off when the Keep itself is being undone.
 async function unfile(uri, relike = true) {
-  const { [uri]: where, ...rest } = load('filed', {});
-  if (!where) return;
-  const ids = where.ids || [where.id];
+  const { [uri]: entry, ...rest } = load('filed', {});
+  if (!entry) return;
+  const ids = entry.ids || [entry.id];
   for (const id of ids) {
     await api('DELETE', `/playlists/${id}/items`, { items: [{ uri }] });
     inPlaylist.get(id)?.delete(uri);
   }
-  if (relike && where.unliked) await api('PUT', '/me/library?uris=' + encodeURIComponent(uri));
-  save('filed', rest);
-  say(ids.length ? `Removed from ${where.name}.` : 'Back in Liked.');
+  if (relike && entry.unliked) await api('PUT', '/me/library?uris=' + encodeURIComponent(uri));
+  save('filed', { ...rest, [uri]: false }); // `false`, so another device's copy does not bring it back
+  const keeps = load('keeps', null);
+  if (relike && keeps) save('keeps', { ...keeps, [uri]: entry.song || true });
+  say(ids.length ? `Removed from ${entry.name}.` : 'Back in Liked.');
 }
 
 const undoFiling = uri => run(async () => {
@@ -186,9 +234,7 @@ let shownSort;
 // `refocus`: what had the keyboard before a filing disabled it.
 function renderKept(refocus) {
   const filed = load('filed', {});
-  // `unliked: false` is a filing that failed halfway, so the song is still waiting.
-  const isFiled = s => filed[s.uri] && filed[s.uri].unliked !== false;
-  const waiting = kept.filter(s => !isFiled(s));
+  const waiting = kept.filter(s => !isFiled(filed[s.uri]));
   const toSort = waiting.filter(s => !later.has(s.uri));
   const song = toSort[0];
   const focused = document.activeElement;
@@ -211,7 +257,7 @@ function renderKept(refocus) {
   }
   sortSong = song && owned.length ? song : null;
 
-  const done = kept.filter(isFiled);
+  const done = kept.filter(s => isFiled(filed[s.uri]));
   if (done.length) {
     parts.push(el('div', 'narrowcol', el('h2', 'label', 'Filed'), el('div', 'group panel', ...done.map(s => {
       const undo = button('Undo', () => undoFiling(s.uri));
