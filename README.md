@@ -1,11 +1,51 @@
+<div align="center">
+
 # Playlist Rotate
 
-A small web app for your own Spotify, running in your own free Cloudflare account.
+**Bored of a playlist? Switch in one tap. Then find new songs and file them where they belong.**
 
-- **Now:** Play, or "Bored, switch" to rotate between your ticked playlists.
-- **Finds:** 10 new songs from artists close to the ones you pick. Keep or Skip.
-- **Sort:** file the songs you kept into your playlists.
-- Your phone and computer share one memory.
+A small web app for your own Spotify, on your phone and computer.
+
+[Set it up](#set-it-up) · [How it works](#how-it-works) · [Where your data is](#where-your-data-is) · [Common problems](#common-problems)
+
+<img src="screenshots/desktop-now.png" width="820" alt="Now screen on a computer: large cover, song controls and a Bored, switch button">
+
+</div>
+
+## What it does
+
+| | |
+|---|---|
+| **Now** | Play, pause and skip. **Bored, switch** moves you to another of your playlists. |
+| **Finds** | 10 new songs from artists close to the ones you pick. Keep or Skip. |
+| **Sort** | File each song you kept into one of your playlists with one tap. |
+
+Your phone and computer share one memory, so you can stop on one and carry on with the other.
+
+## On your phone
+
+<p align="center"><img src="screenshots/phone.png" width="820" alt="Now, Finds and Sort screens on a phone"></p>
+
+## On your computer
+
+<p align="center">
+  <img src="screenshots/desktop-finds.png" width="49%" alt="Finds on a computer: a new song with Skip and Keep, and the list of 10 songs">
+  <img src="screenshots/desktop-sort.png" width="49%" alt="Sort on a computer: a kept song next to a list of playlists to add it to">
+</p>
+
+<sub>The songs, artists and covers in these pictures are made up.</sub>
+
+## How it works
+
+```mermaid
+flowchart LR
+    You["Your phone and computer"] -->|"sign in, play, file songs"| Spotify
+    You -->|"picks and history"| Worker["Your Cloudflare Worker"]
+    Worker --> DB[("Your database")]
+    Worker -->|"artist lookups"| Deezer
+```
+
+Everything runs in your own free Cloudflare account. It is plain HTML, CSS and JavaScript, with no build step and nothing to install but Node.js.
 
 ## What you need
 
@@ -16,10 +56,10 @@ A small web app for your own Spotify, running in your own free Cloudflare accoun
 
 ## Set it up
 
-1. Copy the project and go into its folder. Use the address from the green "Code" button on GitHub.
+1. Copy the project and go into its folder.
 
-       git clone <repository address>
-       cd <folder it made>
+       git clone https://github.com/blackstars21/playlist-rotate.git
+       cd playlist-rotate
 
 2. Run the setup and answer its questions.
 
@@ -36,7 +76,7 @@ A small web app for your own Spotify, running in your own free Cloudflare accoun
 
 You can run `node setup.mjs` again at any time. It carries on where it stopped, and asks before changing anything.
 
-## On your phone
+## Add it to your phone
 
 Open your address in the phone's browser and connect Spotify there too. To get an icon:
 on iPhone use Safari, Share, **Add to Home Screen**; on Android use Chrome, menu, **Add to Home screen**.
