@@ -1,0 +1,12 @@
+# your own settings: never committed
+public/config.js
+wrangler.jsonc
+
+.wrangler/
+node_modules/
+.claude/
+.env
+.dev.vars
+
+# private working notes
+notes.md

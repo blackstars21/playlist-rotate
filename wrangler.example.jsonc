@@ -1,0 +1,19 @@
+// Template for wrangler.jsonc. `node setup.mjs` writes that file for you; you should not need to edit this.
+{
+  "name": "YOUR_WORKER_NAME",
+  "compatibility_date": "2026-12-01",
+  "main": "worker.js",
+  "assets": {
+    "directory": "public"
+  },
+  "vars": {
+    "OWNER": "YOUR_SPOTIFY_USER_ID"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "YOUR_DATABASE_NAME",
+      "database_id": "YOUR_DATABASE_ID"
+    }
+  ]
+}

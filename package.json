@@ -1,0 +1,13 @@
+{
+  "name": "playlist-rotate",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "setup": "node setup.mjs",
+    "deploy": "npx --yes wrangler@4 deploy",
+    "test": "node --test"
+  }
+}

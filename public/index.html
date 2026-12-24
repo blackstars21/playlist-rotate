@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta id="themecolor" name="theme-color" content="#1b1722">
+<title>Playlist Rotate</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-now" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM9.8 8.3c0-.6.7-1 1.2-.7l5.3 3.6c.5.3.5 1.3 0 1.6L11 16.4c-.5.3-1.2-.1-1.2-.7z"/></symbol>
+  <symbol id="i-finds" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M10.5 3.5a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5"/></symbol>
+  <symbol id="i-sort" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h9M4 18h9M18.500 12.500v7M15 16h7"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5.2c0-1.1 1.2-1.7 2.1-1.1l10.2 6.7c.8.5.8 1.9 0 2.4L9.1 19.9c-.9.6-2.1 0-2.1-1.1z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4.2" height="16" rx="1.3"/><rect x="13.8" y="4" width="4.2" height="16" rx="1.3"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M2 6.6c0-.9 1-1.4 1.7-.9l7.6 5.2c.6.5.6 1.7 0 2.2l-7.6 5.2c-.7.5-1.7 0-1.7-.9zM12.5 6.6c0-.9 1-1.4 1.7-.9l7.6 5.2c.6.5.6 1.7 0 2.2l-7.6 5.2c-.7.5-1.700 0-1.700-.9z"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M22 6.6c0-.9-1-1.4-1.7-.9l-7.6 5.2c-.6.5-.6 1.7 0 2.2l7.6 5.2c.7.5 1.7 0 1.7-.9zM11.5 6.6c0-.9-1-1.4-1.7-.9l-7.6 5.2c-.6.5-.6 1.7 0 2.2l7.6 5.2c.7.5 1.7 0 1.7-.9z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"/></symbol>
+</svg>
+
+<section id="setup" class="screen" hidden>
+  <div class="mid">
+    <h1 class="large">Finish setup</h1>
+    <p>This app has no settings yet. Open README.md in the project folder and follow the setup steps.</p>
+  </div>
+</section>
+
+<section id="login" class="screen" hidden>
+  <div class="mid">
+    <div class="cover empty hero" aria-hidden="true"><svg><use href="#i-note"/></svg></div>
+    <h1 class="large">Your music, rotated</h1>
+  </div>
+  <div class="stack"><button id="signin" class="solid capsule">Connect Spotify</button></div>
+</section>
+
+<section id="pick" class="screen" hidden>
+  <h1 class="large">Pick your playlists</h1>
+  <p class="sub">Turn off Rotate to keep one out of Play and Bored.</p>
+  <div id="list"></div>
+  <div class="stack end">
+    <button id="done" class="solid capsule">Looks good</button>
+    <button id="signout" class="quiet">Sign out</button>
+  </div>
+</section>
+
+<div id="main" hidden>
+  <div class="side glass">
+    <p id="appname">Playlist Rotate</p>
+    <nav aria-label="Sections" class="glass">
+      <button id="tab-now-tab" aria-current="page"><svg aria-hidden="true"><use href="#i-now"/></svg>Now</button>
+      <button id="tab-finds"><svg aria-hidden="true"><use href="#i-finds"/></svg>Finds</button>
+      <button id="tab-file"><svg aria-hidden="true"><use href="#i-sort"/></svg>Sort</button>
+      <i class="tabdrop"></i><i class="sidedrop"></i>
+    </nav>
+    <h2 class="label">Playlists</h2>
+    <ul id="sidelists"></ul>
+  </div>
+
+  <section id="now-tab" class="screen">
+    <div class="nowgrid">
+      <div class="from">
+        <div><p id="fromlabel" class="sub"></p><p id="fromname"></p></div>
+        <button id="edit" class="glass circle" aria-label="Edit playlists"><svg aria-hidden="true"><use href="#i-more"/></svg></button>
+      </div>
+      <div id="nowart" class="cover big"></div>
+      <div class="nowctl">
+        <div>
+          <h1 id="now" class="title"></h1>
+          <div class="byline"><p id="nowartist"></p><a id="nowopen" class="spot" href="https://open.spotify.com/" target="_blank" rel="noopener">Open Spotify</a></div>
+        </div>
+        <div id="scrub" role="img" hidden>
+          <div class="bar"><div id="fill"></div></div>
+          <div class="times"><span id="elapsed"></span><span id="remaining"></span></div>
+        </div>
+        <div id="transport" hidden>
+          <button id="prev" aria-label="Previous song"><svg aria-hidden="true"><use href="#i-prev"/></svg></button>
+          <button id="toggle" aria-label="Play"></button>
+          <button id="next" aria-label="Next song"><svg aria-hidden="true"><use href="#i-next"/></svg></button>
+        </div>
+        <button id="play" class="solid capsule"><svg aria-hidden="true"><use href="#i-play"/></svg>Play</button>
+        <button id="bored" class="glass"><span>Bored, switch</span><span class="nextup"><span id="nextup"></span><svg id="chevron" aria-hidden="true"><use href="#i-chevron"/></svg></span></button>
+        <button id="undo" class="quiet" hidden>Undo last switch</button>
+        <div id="reauth" class="notice" hidden>
+          <p>Your sign-in expires soon.</p>
+          <button id="reauthbtn" class="glass capsule">Sign in again</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="finds" class="screen" hidden>
+    <header class="head">
+      <div><h1 class="large">New Finds</h1><p id="score" class="sub"></p></div>
+      <button id="artistsbtn" class="glass capsule small" aria-haspopup="dialog">Your Artists</button>
+    </header>
+    <div id="findsauth" class="mid" hidden>
+      <p>Finds needs two new permissions: make a playlist and save songs you keep.</p>
+      <button id="findsauthbtn" class="solid capsule">Allow in Spotify</button>
+    </div>
+    <div id="findsbody">
+      <div class="findscol">
+        <div id="progress" class="segments" aria-hidden="true"></div>
+        <div id="card" class="findcard">
+          <div id="findart" class="cover big"></div>
+          <div class="songrow">
+            <div id="findtext">
+              <h2 id="findname" class="title"></h2>
+              <div class="byline"><p id="findartist"></p><a id="findopen" class="spot" href="https://open.spotify.com/" target="_blank" rel="noopener">Open Spotify</a></div>
+            </div>
+            <button id="findplay" class="glass circle large-circle" aria-label="Play"></button>
+          </div>
+          <div class="choice">
+            <button id="skip" class="glass capsule tall"><svg aria-hidden="true"><use href="#i-x"/></svg>Skip</button>
+            <button id="keep" class="solid capsule tall"><svg aria-hidden="true"><use href="#i-plus"/></svg>Keep</button>
+          </div>
+        </div>
+        <div id="donebox" hidden>
+          <h2 id="result" class="large"></h2>
+          <div id="keptgrid"></div>
+          <div class="stack">
+            <button id="tofile" class="solid capsule">Sort them</button>
+            <button id="findmore" class="glass capsule">Find 10 more</button>
+          </div>
+        </div>
+        <div id="firstrun" class="stack" hidden>
+          <p id="firsthint"></p>
+          <button id="find" class="solid capsule">Find 10 new songs</button>
+          <button id="pickartists" class="glass capsule" aria-haspopup="dialog">Pick artists</button>
+        </div>
+      </div>
+      <div id="songpanel" class="panel">
+        <h2><span id="listtitle" class="wide">Up Next</span><span class="narrow">Checked</span></h2>
+        <ul id="songs"></ul>
+      </div>
+      <p class="note">Keep any? Skip = never suggest again. A week after your last batch, new ones load when you open this.</p>
+    </div>
+  </section>
+
+  <section id="file" class="screen" hidden>
+    <div id="fileauth" class="mid" hidden>
+      <p>Filing needs one more permission: add songs to your playlists.</p>
+      <button id="fileauthbtn" class="solid capsule">Allow in Spotify</button>
+    </div>
+    <div id="keptlist"></div>
+  </section>
+</div>
+
+<dialog id="artists" aria-labelledby="artiststitle">
+  <div class="sheethead">
+    <div><h2 id="artiststitle">Your Artists</h2><p id="seedcount" class="sub"></p></div>
+    <button id="closeartists" class="glass capsule small">Done</button>
+  </div>
+  <h3 id="grouplabel-a" class="label"></h3>
+  <div id="group-a" class="chips"></div>
+  <h3 id="grouplabel-b" class="label"></h3>
+  <div id="group-b" class="chips"></div>
+  <div class="addrow">
+    <input id="seedname" aria-label="Add an artist" placeholder="Add another artist" maxlength="60" autocapitalize="words" autocorrect="off" enterkeyhint="done">
+    <button id="addseed" class="glass capsule">Add</button>
+  </div>
+</dialog>
+
+<div id="toast" class="glass">
+  <p id="status" role="status"></p>
+  <button id="toastundo" hidden>Undo</button>
+  <div id="nodevice" hidden>
+    <a href="https://open.spotify.com/" target="_blank" rel="noopener">Open Spotify</a>
+    <button id="retry">Try again</button>
+  </div>
+</div>
+
+<script src="config.js" defer></script>
+<script src="auth.js" defer></script>
+<script src="sync.js" defer></script>
+<script src="spotify.js" defer></script>
+<script src="app.js" defer></script>
+<script src="finds.js" defer></script>
+<script src="file.js" defer></script>
+<script src="glass.js" defer></script>
+<script src="now.js" defer></script>
+</body>
+</html>
