@@ -39,9 +39,11 @@ async function sync() {
     const theirs = await res.json();
     const now = load('stamps', {}); // may have moved while we waited
     let changed = false;
+    // Another device has fetched newer finds: they replace the old ones here, even after a tap on those.
+    const newFinds = (theirs.batchAt?.v || 0) > load('batchAt', 0);
     for (const k of SYNCED) {
       const remote = theirs[k];
-      if (!remote || remote.t < (now[k] || 0)) continue;
+      if (!remote || (remote.t < (now[k] || 0) && !(k === 'batch' && newFinds))) continue;
       let value = remote.v;
       // Never let an empty list replace one this device has not shared yet.
       if (!now[k] && empty(value) && load(k, []).length) { stamp(k); continue; }

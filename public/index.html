@@ -7,8 +7,13 @@
 <meta id="themecolor" name="theme-color" content="#1b1722">
 <title>Playlist Rotate</title>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<!-- Loaded on the side, so a slow connection never holds up the first screen. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="style.css">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.json">
+<meta id="homename" name="apple-mobile-web-app-title" content="Playlist Rotate">
 </head>
 <body>
 <svg class="sprite" aria-hidden="true">
@@ -87,7 +92,7 @@
         </div>
         <button id="play" class="solid capsule"><svg aria-hidden="true"><use href="#i-play"/></svg>Play</button>
         <button id="bored" class="glass"><span>Bored, switch</span><span class="nextup"><span id="nextup"></span><svg id="chevron" aria-hidden="true"><use href="#i-chevron"/></svg></span></button>
-        <button id="undo" class="quiet" hidden>Undo last switch</button>
+        <button id="undo" class="quiet" hidden></button>
         <div id="reauth" class="notice" hidden>
           <p>Your sign-in expires soon.</p>
           <button id="reauthbtn" class="glass capsule">Sign in again</button>
@@ -141,7 +146,7 @@
         <h2><span id="listtitle" class="wide">Up Next</span><span class="narrow">Checked</span></h2>
         <ul id="songs"></ul>
       </div>
-      <p class="note">Skip = never suggest again. Once a week you can add 10 more. Songs you have not checked stay.</p>
+      <p class="note">Skip = never suggest again. Find 10 more when all are checked, or after a week. Songs you have not checked stay.</p>
     </div>
   </section>
 
@@ -184,6 +189,7 @@
 <div id="toast" class="glass">
   <p id="status" role="status"></p>
   <button id="toastundo" hidden>Undo</button>
+  <button id="toastok" hidden>OK</button>
   <div id="nodevice" hidden>
     <a href="https://open.spotify.com/" target="_blank" rel="noopener">Open Spotify</a>
     <button id="retry">Try again</button>

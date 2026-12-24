@@ -174,6 +174,33 @@ const undoFiling = uri => run(async () => {
   renderKept();
 });
 
+// Remove: you no longer want a kept song. It leaves this list and Liked Songs, and counts as skipped.
+let removedAt = 0;
+const asFind = song => batch().find(s => s.uri === song.uri) || { ...song, key: songKey(song.artist, song.name) };
+
+function removeKept(song) {
+  if (Date.now() - removedAt < 600) return; // a quick extra tap must not take the next song too
+  run(async () => {
+    say(`Removing ${song.name}…`);
+    await settled();
+    await unfile(song.uri, false); // if filing it failed halfway, take it out of that playlist too
+    await api('DELETE', '/me/library?uris=' + encodeURIComponent(song.uri));
+    setMark(asFind(song), 'keep', 'skip');
+    kept = kept.filter(s => s.uri !== song.uri);
+    removedAt = Date.now();
+    renderKept('title');
+    say(`Removed ${song.name}, also from Liked.`, false, () => undoRemove(song));
+  });
+}
+
+const undoRemove = song => run(async () => {
+  await api('PUT', '/me/library?uris=' + encodeURIComponent(song.uri));
+  setMark(asFind(song), 'skip', 'keep');
+  if (!kept.some(s => s.uri === song.uri)) kept.unshift(song);
+  renderKept('title');
+  say(`${song.name} is back.`);
+});
+
 // Tapping a playlist files at once; that row spins and the rest cannot be tapped.
 function fileInto(list, row, all, uri) {
   return () => {
@@ -222,11 +249,15 @@ function playlistBlock(song) {
     all.push(row);
     return row;
   });
-  const skip = button('Later', () => { later.add(song.uri); renderKept(); }, 'glass capsule');
+  const skip = button('Later', () => { later.add(song.uri); renderKept(); }, 'glass capsule small');
   skip.dataset.key = 'later';
-  all.push(skip);
-  return el('div', 'stack', el('div', '', el('h2', 'label', 'Add to playlist'), el('div', 'group panel', ...rows),
-    ...(main ? [el('p', 'footnote', `Also goes in ${MAIN}.`)] : [])), skip);
+  const remove = button('Remove', () => removeKept(song), 'glass capsule small');
+  remove.dataset.key = 'remove';
+  remove.setAttribute('aria-label', `Remove ${song.name} from kept songs`);
+  all.push(skip, remove);
+  return el('div', 'stack', el('div', 'choice', skip, remove), el('div', '', el('h2', 'label', 'Add to playlist'),
+    el('p', 'footnote', main ? `Also goes in ${MAIN}, and leaves Liked Songs.` : 'It then leaves Liked Songs.'),
+    el('div', 'group panel', ...rows)));
 }
 
 // One song at a time on top, the filed ones listed under it.
@@ -253,6 +284,8 @@ function renderKept(refocus) {
     title.tabIndex = -1;
     title.dataset.key = 'title';
     parts.push(el('div', 'narrowcol', title,
+      ...(kept.length ? [] : [el('p', 'sub hint', 'Songs you keep in Finds wait here until you sort them.'),
+        button('Go to Finds', () => showTab('finds'), 'solid capsule')]),
       ...(waiting.length ? [button('Show them again', () => { later.clear(); renderKept(); }, 'glass capsule')] : [])));
   }
   sortSong = song && owned.length ? song : null;

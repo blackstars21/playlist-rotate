@@ -6,8 +6,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const MAX_WAIT = 30; // seconds; longer than this is not worth holding the screen for
 const BLIND_WAIT = 60;  // when Spotify says slow down but the browser may not read for how long
 const kind = url => new URL(url).pathname.split('/').slice(2, url.includes('/v1/me/') ? 4 : 3).join('/');
+const inTime = ms => {
+  const min = Math.ceil(ms / 60000);
+  return min <= 90 ? `${min} min` : `about ${Math.round(min / 60)} hours`;
+};
 const slowDown = until => Object.assign(
-  new Error(`Spotify asked to slow down. Try again in ${Math.ceil((until - Date.now()) / 60000)} min.`), { status: 429, until });
+  new Error(`Spotify asked to slow down. Try again in ${inTime(until - Date.now())}.`), { status: 429, until });
 
 async function api(method, path, body) {
   const url = path.startsWith('https://') ? path : API + path;
@@ -32,6 +36,8 @@ async function api(method, path, body) {
         throw slowDown(until);
       }
       if (error?.reason !== 'QUOTA_EXCEEDED' && waits++ < 3) {
+        // Quiet for work nobody is waiting for: reading the player, or sending queued Keeps.
+        if (wait > 3 && (busy || !(reading || queue))) say(`Spotify is busy. Trying again in ${wait} seconds…`);
         await sleep(wait * 1000);
         continue;
       }

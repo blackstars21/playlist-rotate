@@ -6,8 +6,10 @@
   --spring:cubic-bezier(.34,1.4,.64,1)}
 @supports (animation-timing-function:linear(0,1)){:root{--spring:linear(0,.06 4%,.22 9%,.55 18%,.8 27%,.96 36%,1.035 45%,1.05 52%,1.035 62%,1.01 74%,.997 85%,1)}}
 *{box-sizing:border-box}
-html{background:var(--tint);transition:background-color .35s var(--ease);-webkit-text-size-adjust:100%;text-size-adjust:100%;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
-body{margin:0;min-height:100vh;min-height:100dvh;color:#fff;font:17px/1.3 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,"Apple SD Gothic Neo","Malgun Gothic","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;overscroll-behavior:none}
+/* 1rem is 17px, and follows the text size set on the phone or in the browser. */
+html{font-size:106.25%;background:var(--tint);transition:background-color .35s var(--ease);-webkit-text-size-adjust:100%;text-size-adjust:100%;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+@supports (-webkit-touch-callout:none){html{font:-apple-system-body}}
+body{margin:0;min-height:100vh;min-height:100dvh;color:#fff;font:1rem/1.3 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,"Apple SD Gothic Neo","Malgun Gothic","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;overscroll-behavior:none}
 body::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(0,0,0,.07) 0%,rgba(0,0,0,.2) 38%,rgba(9,7,11,.72) 74%,rgba(9,7,11,.9) 100%)}
 body.busy{cursor:progress}
 h1,h2,h3,p,ul{margin:0;padding:0}
@@ -47,15 +49,15 @@ button.glass:active:enabled::after{opacity:1;transition:none}
 .solid:disabled{background:rgba(255,255,255,.22);color:#fff}
 .capsule{display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;padding:8px 22px;border-radius:999px;font-weight:600}
 .capsule.tall{min-height:56px}
-.capsule.small{min-height:44px;padding:6px 18px;font-size:15px;flex:none}
+.capsule.small{min-height:44px;padding:6px 18px;font-size:.8824rem;flex:none}
 .capsule svg{width:20px;height:20px}
 .circle{flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center}
 .large-circle{width:52px;height:52px}
-.quiet{color:var(--dim);font-weight:600;font-size:15px;padding:0 14px;border-radius:999px}
-.sub{color:var(--dim);font-size:15px}
-.large{font-size:34px;line-height:1.12;font-weight:700;letter-spacing:-.02em}
-.title{font-size:26px;line-height:1.15;font-weight:700;letter-spacing:-.02em}
-.label{font-size:13px;font-weight:600;color:var(--dim);padding:0 14px 7px}
+.quiet{color:var(--dim);font-weight:600;font-size:.8824rem;padding:0 14px;border-radius:999px}
+.sub{color:var(--dim);font-size:.8824rem}
+.large{font-size:2rem;line-height:1.12;font-weight:700;letter-spacing:-.02em}
+.title{font-size:1.5294rem;line-height:1.15;font-weight:700;letter-spacing:-.02em}
+.label{font-size:.7647rem;font-weight:600;color:var(--dim);padding:0 14px 7px}
 
 /* Covers: whole, square, nothing on top. */
 .cover{display:block;flex:none;aspect-ratio:1/1;border-radius:8px}
@@ -68,7 +70,7 @@ button.glass:active:enabled::after{opacity:1;transition:none}
 
 .byline{display:flex;align-items:center;justify-content:space-between;gap:4px 12px;margin-top:3px;flex-wrap:wrap}
 .byline p{color:var(--dim);min-width:0}
-.spot{display:inline-flex;align-items:center;min-height:44px;margin:-10px 0;font-size:13px;font-weight:600;color:var(--dim);text-decoration:none;flex:none}
+.spot{display:inline-flex;align-items:center;min-height:44px;margin:-10px 0;font-size:.7647rem;font-weight:600;color:var(--dim);text-decoration:none;flex:none}
 
 /* Room at the bottom for the tab bar and the message above it. */
 .screen{display:flex;flex-direction:column;gap:14px;width:100%;max-width:520px;margin:0 auto;min-height:100vh;min-height:100dvh;
@@ -85,7 +87,7 @@ button.glass:active:enabled::after{opacity:1;transition:none}
 .side{display:contents}
 .side #appname,.side .label,#sidelists{display:none}
 nav{position:fixed;z-index:2;left:20px;right:20px;bottom:var(--navgap);max-width:480px;margin:0 auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;border-radius:31px}
-nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:54px;border-radius:27px;font-size:11px;font-weight:500;color:var(--dim)}
+nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:54px;border-radius:27px;font-size:min(.7647rem,20px);font-weight:500;color:var(--dim)}
 nav button[aria-current=page]{color:#fff}
 /* One capsule slides to the current tab. Phone and sidebar each have their own element,
    so crossing 800px swaps one for the other and never animates. */
@@ -99,13 +101,13 @@ nav i{position:absolute;z-index:-1;border-radius:27px;background:rgba(255,255,25
 .nowgrid{display:grid;grid-template-columns:minmax(0,1fr);grid-template-areas:"from" "art" "ctl";gap:14px;padding:0 12px}
 .from{grid-area:from;display:flex;align-items:center;justify-content:space-between;gap:12px}
 .from>div{min-width:0}
-.from .sub{font-size:13px}
+.from .sub{font-size:.7647rem}
 #fromname{font-weight:600}
 #nowart{grid-area:art;justify-self:center;width:min(100%,max(180px,100dvh - 520px))}
 .nowctl{grid-area:ctl;display:flex;flex-direction:column;gap:14px;min-width:0}
 .bar{height:6px;border-radius:3px;background:rgba(255,255,255,.25);overflow:hidden}
 #fill{height:100%;width:0;background:#fff}
-.times{display:flex;justify-content:space-between;margin-top:6px;font-size:12px;font-weight:500;color:var(--dim);font-variant-numeric:tabular-nums}
+.times{display:flex;justify-content:space-between;margin-top:6px;font-size:.7647rem;font-weight:500;color:var(--dim);font-variant-numeric:tabular-nums}
 #transport{display:flex;align-items:center;justify-content:center;gap:36px}
 #transport button{width:64px;height:64px;border-radius:50%;display:grid;place-items:center}
 #transport svg{width:40px;height:40px}
@@ -113,7 +115,7 @@ nav i{position:absolute;z-index:-1;border-radius:27px;background:rgba(255,255,25
 #toggle svg{width:52px;height:52px}
 #bored{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:8px 18px;border-radius:16px;text-align:left}
 #bored>span:first-child{font-weight:600;flex:none}
-.nextup{display:flex;align-items:center;gap:6px;font-size:15px;min-width:0;text-align:right}
+.nextup{display:flex;align-items:center;gap:6px;font-size:.8824rem;min-width:0;text-align:right}
 .nextup svg{width:16px;height:16px}
 #undo{align-self:center}
 .notice{display:flex;flex-direction:column;gap:8px;text-align:center}
@@ -134,17 +136,17 @@ nav i{position:absolute;z-index:-1;border-radius:27px;background:rgba(255,255,25
 #keptgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 #firstrun{text-align:center;margin:40px 0}
 #songpanel{border-radius:22px;padding:14px 8px 8px}
-#songpanel h2{font-size:17px;font-weight:600;padding:0 10px 8px}
+#songpanel h2{font-size:1rem;font-weight:600;padding:0 10px 8px}
 #songpanel .wide,#songs li:not(.checked){display:none}
 #songpanel.nochecked{display:none}
 #songs li{display:flex;align-items:center;gap:10px;min-height:48px;padding:2px 4px 2px 10px;border-radius:10px}
 #songs li.current{background:rgba(255,255,255,.1)}
 #songs .cover{width:34px;height:34px}
-#songs .text{flex:1;min-width:0;font-size:14px;font-weight:500}
-#songs small{display:block;font-size:12px;color:var(--dim)}
+#songs .text{flex:1;min-width:0;font-size:.8235rem;font-weight:500}
+#songs small{display:block;font-size:.7647rem;color:var(--dim)}
 #songs svg{width:16px;height:16px}
-#songs button{flex:none;font-size:14px;font-weight:700;padding:0 8px;border-radius:999px}
-.note{font-size:13px;color:var(--dim);text-align:center}
+#songs button{flex:none;font-size:.8235rem;font-weight:700;padding:0 8px;border-radius:999px}
+.note{font-size:.7647rem;color:var(--dim);text-align:center}
 
 /* Sort */
 #keptlist{display:flex;flex-direction:column;gap:18px;flex:1}
@@ -153,8 +155,8 @@ nav i{position:absolute;z-index:-1;border-radius:27px;background:rgba(255,255,25
 .sortsong>.cover{width:min(132px,38%)}
 .songinfo .spot{margin:0}
 .songinfo{display:flex;flex-direction:column;align-items:flex-start;gap:12px;min-width:0;flex:1}
-.songinfo .title{font-size:22px}
-.songinfo p{margin-top:2px;color:var(--dim);font-size:15px}
+.songinfo .title{font-size:1.2941rem}
+.songinfo p{margin-top:2px;color:var(--dim);font-size:.8824rem}
 .playpill{min-width:104px}
 .group{border-radius:22px;overflow:hidden}
 .row{display:flex;align-items:center;gap:12px;width:100%;min-height:54px;padding:0 0 0 14px;text-align:left}
@@ -166,12 +168,14 @@ nav i{position:absolute;z-index:-1;border-radius:27px;background:rgba(255,255,25
 .row.working .name{color:#fff}
 .spinner{width:20px;height:20px;flex:none;border-radius:50%;border:2.5px solid rgba(255,255,255,.3);border-top-color:#fff;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(1turn)}}
-.row small{display:block;font-size:15px;color:var(--dim)}
+.row small{display:block;font-size:.8824rem;color:var(--dim)}
 .row>.cover.thumb{margin:5px 0}
 .row .name .main{min-width:0}
-.row button{flex:none;font-size:15px;font-weight:700;padding:0 8px;border-radius:999px}
-.footnote{font-size:13px;color:var(--dim);padding:7px 14px 0}
-.section{font-size:28px;font-weight:700;letter-spacing:-.02em;margin-bottom:12px}
+.row button{flex:none;font-size:.8824rem;font-weight:700;padding:0 8px;border-radius:999px}
+.footnote{font-size:.7647rem;color:var(--dim);padding:0 14px 8px}
+.hint{margin-bottom:18px}
+.narrowcol>.capsule{width:100%}
+.section{font-size:1.6471rem;font-weight:700;letter-spacing:-.02em;margin-bottom:12px}
 
 /* Picker: grouped list */
 #list{display:flex;flex-direction:column}
@@ -181,8 +185,8 @@ nav i{position:absolute;z-index:-1;border-radius:27px;background:rgba(255,255,25
 #list label{display:flex;align-items:center;gap:12px;min-height:60px;cursor:pointer}
 #list label.pickname{flex:1;min-width:0}
 #list label.pickname span{min-width:0;overflow-wrap:anywhere}
-#list label small{font-size:13px}
-#list label.turn{flex-direction:column;justify-content:center;gap:2px;font-size:11px;color:var(--dim);flex:none;min-width:51px}
+#list label small{font-size:.7647rem}
+#list label.turn{flex-direction:column;justify-content:center;gap:2px;font-size:.7647rem;color:var(--dim);flex:none;min-width:51px}
 input[type=checkbox]{appearance:none;-webkit-appearance:none;margin:0;flex:none;cursor:pointer}
 input.use{width:24px;height:24px;border-radius:50%;border:2px solid rgba(255,255,255,.6)}
 input.use:checked{border-color:#fff;background:#fff radial-gradient(circle,#141216 0 5px,transparent 5.5px)}
@@ -203,21 +207,21 @@ dialog .label{padding:8px 0}
 .listrow:last-child{border-bottom:0}
 .choose{flex:1;min-width:0;display:flex;align-items:center;gap:12px;min-height:56px;text-align:left}
 .choose span{min-width:0}
-.choose small{display:block;font-size:13px;color:var(--dim)}
+.choose small{display:block;font-size:.7647rem;color:var(--dim)}
 .sheetend{margin-top:16px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
-.chips button{padding:0 16px;border-radius:999px;background:rgba(255,255,255,.12);font-size:15px}
+.chips button{padding:0 16px;border-radius:999px;background:rgba(255,255,255,.12);font-size:.8824rem}
 .chips button[aria-pressed=true]{background:#fff;color:#141216;font-weight:600}
 .addrow{display:flex;gap:8px;margin-top:16px}
-input#seedname{flex:1;min-width:0;font:inherit;font-size:17px;min-height:48px;padding:8px 16px;border-radius:14px;border:0;background:rgba(255,255,255,.14);color:#fff}
+input#seedname{flex:1;min-width:0;font:inherit;font-size:1rem;min-height:48px;padding:8px 16px;border-radius:14px;border:0;background:rgba(255,255,255,.14);color:#fff}
 input::placeholder{color:rgba(255,255,255,.66)}
 
 /* Message pill. Only its buttons take taps. */
 #toast{position:fixed;z-index:3;left:16px;right:16px;bottom:calc(var(--navgap) + 70px);width:fit-content;max-width:calc(100% - 32px);margin:0 auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:0 8px;min-height:52px;padding:4px 6px 4px 20px;border-radius:26px;pointer-events:none;transition:opacity .2s var(--ease),transform .2s var(--ease),visibility .2s}
 #toast.glass.mat{background:rgba(18,14,24,.82)}
 #toast:not(.show){opacity:0;visibility:hidden;transform:translateY(8px)}
-#status{font-size:15px;font-weight:500;flex:1 1 auto;min-width:0;padding:4px 10px 4px 0}
-#toast button,#toast a{pointer-events:auto;min-height:44px;padding:0 14px;border-radius:22px;font-size:15px;font-weight:700}
+#status{font-size:.8824rem;font-weight:500;flex:1 1 auto;min-width:0;padding:4px 10px 4px 0}
+#toast button,#toast a{pointer-events:auto;min-height:44px;padding:0 14px;border-radius:22px;font-size:.8824rem;font-weight:700}
 #toast a{display:inline-flex;align-items:center}
 #nodevice{display:flex;gap:4px}
 body:has(#main[hidden]) #toast{bottom:calc(env(safe-area-inset-bottom) + 144px)}
@@ -237,7 +241,7 @@ body:has(#main[hidden]) #toast{bottom:calc(env(safe-area-inset-bottom) + 144px)}
   .nowgrid,.nowctl,.findscol,.findcard,#findsbody{gap:10px}
   #transport #toggle{width:64px;height:64px}
   #toggle svg{width:44px;height:44px}
-  .large{font-size:28px}
+  .large{font-size:1.6471rem}
 }
 @media (max-width:359px){
   .screen{padding-left:16px;padding-right:16px}
@@ -251,16 +255,16 @@ body:has(#main[hidden]) #toast{bottom:calc(env(safe-area-inset-bottom) + 144px)}
   .side{display:flex;flex-direction:column;gap:2px;position:fixed;top:12px;bottom:12px;left:12px;width:240px;padding:20px 10px;border-radius:22px;overflow:hidden}
   .side::before{content:""}
   nav.glass::before{content:none}
-  .side #appname{display:block;font-size:22px;font-weight:700;letter-spacing:-.02em;padding:0 12px 14px}
+  .side #appname{display:block;font-size:1.2941rem;font-weight:700;letter-spacing:-.02em;padding:0 12px 14px}
   .side .label{display:block;padding:22px 12px 8px}
   #sidelists{display:block;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;margin:-5px;padding:5px}
-  #sidelists button{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:4px 12px;border-radius:12px;font-size:15px;text-align:left}
+  #sidelists button{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:4px 12px;border-radius:12px;font-size:.8824rem;text-align:left}
   #sidelists button:active:enabled{transform:none;background:rgba(255,255,255,.18)}
   #sidelists .cover{width:32px;height:32px}
   #sidelists span:last-child{min-width:0}
   nav{position:relative;z-index:0;inset:auto;display:flex;flex-direction:column;flex:none;gap:2px;margin:0;padding:0;max-width:none;border-radius:0}
   nav.glass,.lens nav.glass{background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
-  nav button{flex-direction:row;justify-content:flex-start;gap:12px;min-height:44px;padding:0 12px;border-radius:12px;font-size:16px}
+  nav button{flex-direction:row;justify-content:flex-start;gap:12px;min-height:44px;padding:0 12px;border-radius:12px;font-size:.9412rem}
   nav button[aria-current=page]{font-weight:600}
   .tabdrop{display:none}
   .sidedrop{display:block;top:0;left:0;right:0;height:44px;border-radius:12px;background:rgba(255,255,255,.15)}
@@ -277,7 +281,7 @@ body:has(#main[hidden]) #toast{bottom:calc(env(safe-area-inset-bottom) + 144px)}
   .from{align-self:end}
   .nowctl{align-self:start;gap:22px}
   #nowart{width:min(100%,max(220px,100dvh - 200px));justify-self:end}
-  #now{font-size:30px}
+  #now{font-size:1.7647rem}
 
   #findsbody{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:18px 32px;align-items:center;margin:auto 0}
   .findscol{width:100%;max-width:380px;justify-self:center}
@@ -298,8 +302,8 @@ body:has(#main[hidden]) #toast{bottom:calc(env(safe-area-inset-bottom) + 144px)}
   .songinfo>div{flex:1 1 170px;min-width:0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 12px}
   .songinfo .title{width:100%}
   .songinfo .spot{margin:-10px 0}
-  .songinfo .title{font-size:26px}
-  .songinfo p{font-size:17px}
+  .songinfo .title{font-size:1.5294rem}
+  .songinfo p{font-size:1rem}
   .row{min-height:60px}
   .narrowcol{width:100%;max-width:420px;align-self:center}
   dialog{margin:auto;border-radius:22px}

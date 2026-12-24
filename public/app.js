@@ -1,12 +1,12 @@
 // Screens, messages and rotation.
-const DAY = 86400000;
+const DAY = 86400000, HOUR = 3600000;
 const REST_DAYS = 14;
 const $ = id => document.getElementById(id);
 
 let playlists = [];          // everything from Spotify, this session
 const failed = new Set();    // playlists Spotify refused to play this session
 let busy = false;
-let lastAction;              // what "Try again" repeats
+let lastAction, lastQuick;   // what "Try again" repeats
 
 const picks = () => load('picks', []);
 const current = () => picks().find(p => p.id === load('current', null));
@@ -15,9 +15,10 @@ function show(view) {
   for (const v of ['login', 'pick', 'main']) $(v).hidden = v !== view;
 }
 
-// Pop-up message. `undoAction` adds an Undo button to it.
-let toastTimer, hideTimer, toastAction;
-function say(text, noDevice, undoAction) {
+// Pop-up message. `undoAction` adds an Undo button to it. `stay` keeps it until OK or the next message.
+let toastTimer, hideTimer, toastAction, staying = false;
+function say(text, noDevice, undoAction, stay) {
+  if (!text && staying) return;
   clearTimeout(toastTimer);
   clearTimeout(hideTimer);
   toastAction = undoAction;
@@ -29,10 +30,12 @@ function say(text, noDevice, undoAction) {
   $('status').textContent = text;
   $('nodevice').hidden = !noDevice;
   $('toastundo').hidden = !undoAction;
+  staying = !!stay;
+  $('toastok').hidden = !stay;
   $('toast').classList.add('show');
   // Screens leave this much room, so their last button can scroll clear of a long message.
   document.body.style?.setProperty('--pill', `${$('toast').offsetHeight || 52}px`);
-  if (!noDevice) toastTimer = setTimeout(hideToast, 8000);
+  if (!noDevice && !stay) toastTimer = setTimeout(hideToast, 8000);
 }
 
 // Progress messages stay while something is still running.
@@ -173,7 +176,7 @@ let tab = 'now-tab';
 const TABS = { 'now-tab': null, finds: () => openFinds(), file: () => loadKept() };
 
 function showTab(name) {
-  if (busy) return say('Still working. Try again in a moment.'); // a screen opened while busy would never load
+  if (busy && name === 'file') return say('Still working. Try again in a moment.'); // opened while busy, Sort would never load
   tab = name;
   for (const t in TABS) {
     $(t).hidden = t !== name;
@@ -182,21 +185,24 @@ function showTab(name) {
   window.scrollTo?.(0, 0);
   if (name === 'finds') { renderSeeds(); renderFinds(); } // what is saved shows before anything loads
   paint();
-  if (TABS[name]) return run(TABS[name]);
-  say('');
+  if (TABS[name]) return busy ? undefined : run(TABS[name]);
+  if (!busy) say(''); // else the running work is still telling you how far it is
   render();
   readPlayer('open');
 }
 
 // One action at a time; errors land in the status line.
-async function run(action) {
-  if (busy) return;
+// `quick` is for playback: it gives the other device's news one second, then acts.
+async function run(action, quick) {
+  if (busy) return say('Still working. Try again in a moment.');
   busy = true;
   lastAction = action;
+  lastQuick = quick;
   document.body.classList.add('busy');
   try {
     say('');
-    await sync(); // never act on what another device has since replaced
+    // Never act on what another device has since replaced.
+    await (quick ? Promise.race([sync(), sleep(1000)]) : sync());
     await action();
   } catch (e) {
     if (e.code === 'invalid_grant' || !load('tokens')) show('login');
@@ -269,9 +275,15 @@ function pickNext() {
 }
 
 // Remembers which of your playlists is really playing, also when you switched in Spotify itself.
-function follow(context) {
-  const playing = context?.uri && picks().find(p => p.uri === context.uri);
-  if (playing) save('current', playing.id);
+// Hearing it counts as played, so Bored does not offer it again soon. Noted at most once an hour.
+function follow(player) {
+  const uri = player?.context?.uri;
+  const playing = uri && picks().find(p => p.uri === uri);
+  if (!playing) return;
+  if (player.is_playing && (load('current', null) !== playing.id || Date.now() - playing.lastPlayed > HOUR)) {
+    save('picks', picks().map(p => p.id === playing.id ? { ...p, lastPlayed: Date.now() } : p));
+  }
+  save('current', playing.id);
   return playing;
 }
 
@@ -307,16 +319,23 @@ async function playCurrent() {
 // Rests the playlist that is really playing. Nothing playing, or not one of yours: nothing rests.
 async function bored() {
   const now = await api('GET', '/me/player');
-  const playing = follow(now?.context);
+  const playing = follow(now);
   const before = { picks: picks(), current: load('current', null) };
   const next = pickNext();
   if (!next) return nothingToPick();
   const device = await start(next, false, now?.device);
   if (!device) return;
-  if (playing) save('picks', picks().map(p => p.id === playing.id ? { ...p, restUntil: Date.now() + REST_DAYS * DAY } : p));
-  save('undo', { ...before, next: next.id });
-  const old = before.picks.find(p => p.id === before.current);
-  if (old) say(`Playing ${next.name}${where(device)}.` + (playing ? ` ${playing.name} rests 2 weeks.` : ''), false, () => run(undo));
+  if (!playing) return localStorage.removeItem('undo'); // it was not yours, so there is nothing to go back to
+  save('picks', picks().map(p => p.id === playing.id ? { ...p, restUntil: Date.now() + REST_DAYS * DAY } : p));
+  save('undo', { ...before, next: next.id, at: Date.now() });
+  say(`Playing ${next.name}${where(device)}. ${playing.name} rests 2 weeks.`, false, () => run(undo, true));
+}
+
+// The last switch, while Undo still makes sense: under an hour old, and that playlist is still the one playing.
+function lastSwitch() {
+  const before = load('undo', null);
+  return before && Date.now() - before.at < HOUR && load('current', null) === before.next
+    && picks().some(p => p.id === before.current) ? before : null;
 }
 
 const isResting = p => p.restUntil > Date.now();
@@ -333,9 +352,8 @@ function renderLists() {
     const days = Math.ceil((p.restUntil - Date.now()) / DAY);
     const note = isResting(p) ? `Resting, ${days} ${days === 1 ? 'day' : 'days'} left` : '';
     const choose = button('', () => {
-      if (busy) return;
       $('lists').close();
-      run(() => start(p));
+      run(() => start(p), true);
     }, 'choose');
     choose.append(cover(p.image, 'thumb'), el('span', '', p.name, ...(note ? [el('small', '', note)] : [])));
     const row = el('div', 'listrow', choose);
@@ -364,7 +382,7 @@ function closeOutside(sheet) {
 }
 
 async function undo() {
-  const before = load('undo', null);
+  const before = lastSwitch();
   const back = before && before.picks.find(p => p.id === before.current);
   if (!back || !await start(back)) return;
   // Reverse only what Bored changed, so later edits to your picks stay.
@@ -385,7 +403,7 @@ async function openPicker() {
 }
 
 async function boot() {
-  document.title = $('appname').textContent = APP_NAME;
+  document.title = $('appname').textContent = $('homename').content = APP_NAME;
   if (!CONFIGURED) { $('setup').hidden = false; return; }
   // Signed-in devices go straight to the app, without a flash of the sign-in screen.
   show(load('tokens') && !location.search ? 'main' : 'login');
@@ -414,10 +432,11 @@ $('wakeall').onclick = () => wake(picks().map(p => p.id));
 closeOutside($('lists'));
 $('edit').onclick = () => { $('lists').close(); run(openPicker); };
 $('done').onclick = async () => { await run(async () => { savePicks(); show('main'); }); showTab(tab); };
-$('play').onclick = () => run(playCurrent);
-$('bored').onclick = () => pickNext() ? run(bored) : openLists(); // all resting: wake one there
-$('undo').onclick = () => run(undo);
-$('retry').onclick = () => run(lastAction);
+$('play').onclick = () => run(playCurrent, true);
+$('bored').onclick = () => pickNext() ? run(bored, true) : openLists(); // all resting: wake one there
+$('undo').onclick = () => run(undo, true);
+$('retry').onclick = () => run(lastAction, lastQuick);
+$('toastok').onclick = () => { staying = false; say(''); };
 for (const t in TABS) $('tab-' + t).onclick = () => showTab(t);
 $('toastundo').onclick = () => {
   const action = toastAction;

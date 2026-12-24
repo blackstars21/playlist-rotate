@@ -1,0 +1,22 @@
+{
+  "name": "Playlist Rotate",
+  "short_name": "Playlist Rotate",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#1b1722",
+  "theme_color": "#1b1722",
+  "icons": [
+    {
+      "src": "icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

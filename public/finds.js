@@ -121,9 +121,8 @@ async function findSongs() {
     await searchSongs(artists, picked, done, known);
     if (!picked.length) return say('Nothing new found. Add more artists.');
     const open = batch().filter(s => !s.mark); // not checked yet: they stay, in front
-    const songs = [...open, ...picked];
-    await fillPlaylist(songs.map(s => s.uri));
-    save('batch', songs);
+    await fillPlaylist([...open, ...picked].map(s => s.uri));
+    save('batch', [...batch().filter(s => !s.mark), ...picked]); // read again: you may have checked some meanwhile
   } catch (e) {
     if (!picked.length) throw e;
     throw Object.assign(new Error(`${picked.length} found so far, saved for the next try. ${problem(e)}`), { code: e.code, status: e.status });
@@ -202,7 +201,7 @@ function setMark(song, from, to) {
   const stats = load('artistStats', {});
   const a = stats[song.artist] || { seen: 0, keep: 0 };
   a.seen += (to ? 1 : 0) - (from ? 1 : 0);
-  a.keep += (to === 'keep' ? 1 : 0) - (from === 'keep' ? 1 : 0);
+  a.keep = Math.max(0, a.keep + (to === 'keep' ? 1 : 0) - (from === 'keep' ? 1 : 0));
   save('artistStats', { ...stats, [song.artist]: a });
   const judged = new Set(load('judged', []));
   to ? judged.add(song.key) : judged.delete(song.key);
@@ -225,7 +224,8 @@ const pastTense = mark => mark === 'keep' ? 'Kept' : 'Skipped';
 function judge(uri, mark) {
   const song = batch().find(s => s.uri === uri);
   if (!song || song.mark === mark) return settled();
-  const from = song.mark;
+  // Another device's copy can bring back a kept song without its mark. It is still liked, so Skip must unlike it.
+  const from = song.mark || (load('keeps', null)?.[uri] ? 'keep' : null);
   holdSync(true);
   setMark(song, from, mark);
   if (mark === 'keep' || from === 'keep') {
@@ -302,7 +302,7 @@ async function work() {
   holdSync(false);
   if (lost.length) {
     const what = lost.every(l => l.like) ? 'keep' : 'save';
-    say(`Could not ${what} ${lost.map(l => l.name).join(', ')}. ${lost[lost.length - 1].why}`);
+    say(`Could not ${what} ${lost.map(l => l.name).join(', ')}. ${lost[lost.length - 1].why}`, false, undefined, true);
   } else if (stalled && last) {
     const n = pending().length;
     say(`Saved here. ${n === 1 ? '1 change goes' : `${n} changes go`} to Spotify when it answers again.`, false, () => judge(last, null));

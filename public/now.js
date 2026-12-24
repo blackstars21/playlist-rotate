@@ -23,7 +23,7 @@ async function readPlayer(why) {
       item: now.item, playing: !!now.is_playing, progress: now.progress_ms || 0, duration: now.item.duration_ms || 0,
       context: now.context, disallows: now.actions?.disallows || {}, readAt: Date.now()
     } : null;
-    follow(np?.context);
+    follow(now);
     render();
     // One more look when the song should be over. Not again if Spotify still reports the finished one.
     if (!(why === 'ended' && np?.item.uri === was && np.duration - np.progress < 5000)) whenOver();
@@ -141,7 +141,7 @@ function renderSide() {
   if (key === sideShown) return;
   sideShown = key;
   $('sidelists').replaceChildren(...picks().map(p => {
-    const b = button('', () => run(() => start(p)));
+    const b = button('', () => run(() => start(p), true));
     b.append(cover(p.image, 'thumb'), el('span', '', p.name));
     return el('li', '', b);
   }));
@@ -182,8 +182,9 @@ function render() {
   $('bored').disabled = !next && !resting;
   $('nextup').textContent = next ? next.name : resting ? 'All others resting' : 'No other playlist';
   $('chevron').toggleAttribute('hidden', !next && !resting);
-  const before = load('undo', null);
-  $('undo').hidden = !before || !picks().some(p => p.id === before.current);
+  const before = lastSwitch();
+  $('undo').hidden = !before;
+  if (before) $('undo').textContent = `Undo: back to ${picks().find(p => p.id === before.current).name}`;
   const t = load('tokens');
   $('reauth').hidden = !t || Date.now() - t.authAt < 165 * DAY;
   renderSide();

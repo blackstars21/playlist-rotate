@@ -50,6 +50,8 @@ async function sync(request, env) {
   let changed = false;
   for (const k of SYNCED) {
     if (typeof mine?.[k]?.t !== 'number') continue;
+    // A device still showing older finds must not put them back over newer ones ('batch' comes before 'batchAt').
+    if (k === 'batch' && (mine.batchAt?.v || 0) < (stored.batchAt?.v || 0)) continue;
     const was = stored[k], sent = mine[k], newer = !was || sent.t > was.t;
     if (!newer && !JOINED[k]) continue;
     const v = was && JOINED[k] ? (newer ? join(k, was.v, sent.v) : join(k, sent.v, was.v)) : sent.v;

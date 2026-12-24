@@ -81,7 +81,9 @@ test('undo keeps picks changed after Bored', async () => {
     { id: 'b', rotate: true, lastPlayed: 1, restUntil: 0 }
   ]);
   a.set('current', 'a');
+  a.run(`api = async () => ({ context: { uri: 'uri-a' } }); save('picks', picks().map(p => ({ ...p, uri: 'uri-' + p.id })))`);
   await a.run('bored()');
+  a.set('current', 'b'); // what the real start() saves
   a.set('picks', [...a.get('picks'), { id: 'c', rotate: true, lastPlayed: 0, restUntil: 0 }]);
   await a.run('undo()');
   assert.deepEqual(a.get('picks').map(p => [p.id, p.restUntil]), [['a', 0], ['b', 0], ['c', 0]]);
@@ -482,7 +484,7 @@ test('with a main playlist the "Just" row and footnote use its name', async () =
   const a = await app(async () => json({}));
   a.run(`owned = [{ id: 'list', name: 'Mine' }]; main = { id: 'main', name: 'All songs' };
     kept = [{ uri: 'one', name: 'one', artist: 'x' }]; renderKept()`);
-  assert.match(words(a.elements.keptlist), /Just All songs[\s\S]*Also goes in All songs\./);
+  assert.match(words(a.elements.keptlist), /Also goes in All songs, and leaves Liked Songs\.[\s\S]*Just All songs/);
 });
 
 test('artist groups come from the settings, and the labels say how they count', async () => {
@@ -662,4 +664,153 @@ test('worker: an old copy never erases keeps, and removals stay removed', async 
   assert.deepEqual(late.keeps, { v: { late: true, a: true, b: true, z: true }, t: 200 });
   const gone = await send({ keeps: { v: { a: false }, t: 300 } });
   assert.equal(gone.keeps.v.a, false);
+});
+
+const three = () => ['a', 'b', 'c'].map((id, i) => ({ id, uri: 'uri-' + id, name: id, rotate: true, lastPlayed: i + 1, restUntil: 0 }));
+
+test('Undo last switch: only for a playlist of yours, only for an hour, and says where it goes', async () => {
+  const a = await app(async () => json({}));
+  a.run(`var context = { uri: 'an-album' }; pickDevice = async () => ({ id: 'd' });
+    api = async (method, path) => path === '/me/player' ? { is_playing: true, device: { id: 'd', is_active: true }, context } : null;`);
+  a.set('picks', three());
+  a.set('current', 'c');
+  await a.run('run(bored)');
+  assert.equal(a.elements.undo.hidden, true); // an album cannot be brought back
+  a.run(`context = { uri: 'uri-c' }`);
+  await a.run('run(bored)');
+  assert.equal(a.elements.undo.hidden, false);
+  assert.equal(a.elements.undo.textContent, 'Undo: back to c');
+  const switched = a.get('undo');
+  a.set('undo', { ...switched, at: Date.now() - 3600001 });
+  a.run('render()');
+  assert.equal(a.elements.undo.hidden, true);
+  a.set('undo', switched);
+  a.set('current', 'x'); // you moved on by hand
+  a.run('render()');
+  assert.equal(a.elements.undo.hidden, true);
+});
+
+test('a playlist heard in Spotify itself counts as played', async () => {
+  const a = await app(async () => json({}));
+  a.set('picks', three());
+  a.set('current', 'c');
+  a.run(`follow({ is_playing: false, context: { uri: 'uri-b' } }); save('current', 'c')`);
+  assert.equal(a.get('picks')[1].lastPlayed, 2); // paused is not heard
+  a.run(`follow({ is_playing: true, context: { uri: 'uri-a' } }); follow({ is_playing: true, context: { uri: 'uri-c' } })`);
+  assert.equal(a.run('pickNext().id'), 'b');
+  assert.equal(a.get('current'), 'c');
+});
+
+test('playback does not wait for a slow sync', async () => {
+  const a = await app(async () => json({}));
+  a.run('var done = 0; sync = () => new Promise(() => {}); setTimeout = f => { f(); return 0; }');
+  await a.run('run(async () => { done++; }, true)');
+  assert.equal(a.run('done'), 1);
+});
+
+test('worker and app: old finds on one device never replace newer ones', async t => {
+  const rows = new Map();
+  const DB = { prepare: () => ({ bind: (user, data) => ({
+    first: async () => rows.has(user) ? { data: rows.get(user) } : null, run: async () => rows.set(user, data)
+  }) }) };
+  t.mock.method(globalThis, 'fetch', async () => json({ id: 'me' }));
+  const env = { DB, OWNER: 'me' };
+  const send = body => worker.fetch(new Request('http://test/sync', {
+    method: 'POST', headers: { Authorization: 'Bearer t' }, body: typeof body === 'string' ? body : JSON.stringify(body)
+  }), env);
+  await send({ batch: { v: [song('new')], t: 100 }, batchAt: { v: 2000, t: 100 } });
+  const a = await app(async (url, o) => url === '/sync' ? send(o.body) : json({}));
+  a.set('batch', [song('old')]);
+  a.set('batchAt', 1000);
+  a.set('stamps', { batch: 200, batchAt: 50 }); // tapped after the other device searched
+  await a.run('sync()');
+  assert.equal(a.get('batch')[0].uri, 'new');
+  assert.equal(JSON.parse(rows.get('me')).batch.v[0].uri, 'new');
+  a.run(`setMark(batch()[0], null, 'skip')`);
+  await a.run('sync()');
+  assert.equal(JSON.parse(rows.get('me')).batch.v[0].mark, 'skip'); // normal changes still go through
+});
+
+test('Skip on a kept song that lost its mark also unlikes it', async () => {
+  const a = await app(async () => json({}));
+  spy(a);
+  a.set('batch', [song('one')]);
+  a.set('keeps', { one: { name: 'one', artist: 'x' } });
+  await a.run(`judge('one', 'skip')`);
+  assert.deepEqual([...a.run('calls')], ['DELETE /me/library']);
+  assert.equal(a.get('keeps').one, false);
+});
+
+test('a Keep made while the search finishes is not undone by it', async () => {
+  const a = await app(async () => json({}));
+  search(a, 100);
+  a.set('batch', [song('one'), song('two')]);
+  a.set('keeps', {});
+  a.run(`fillPlaylist = async () => { setMark(batch()[0], null, 'keep'); }`);
+  await a.run('findSongs()');
+  assert.ok(!a.get('batch').some(s => s.uri === 'one'));
+  assert.ok(a.get('keeps').one);
+});
+
+test('long waits are named in hours, and short ones are said on screen', async () => {
+  let n = 0;
+  const a = await app(async url => String(url).includes('/me/tracks') ? new Response('{}', { status: 429, headers: { 'Retry-After': '80000' } })
+    : String(url).includes('/search') && !n++ ? new Response('{}', { status: 429, headers: { 'Retry-After': '20' } }) : json({}));
+  await assert.rejects(a.run(`api('GET', '/me/tracks')`), /about 22 hours/);
+  a.run(`var said = [], realSay = say; say = (...x) => { said.push(x[0]); realSay(...x); }; setTimeout = (f, ms) => { if (ms === 20000) f(); return 0; }`);
+  await a.run(`api('GET', '/search?q=x')`);
+  assert.deepEqual([...a.run('said')], ['Spotify is busy. Trying again in 20 seconds…']);
+});
+
+test('during a search Now opens, Sort waits, and a failed Keep stays on screen until OK', async () => {
+  const a = await app(async () => json({}));
+  a.run(`busy = true; showTab('now-tab')`);
+  assert.equal(a.run('tab'), 'now-tab');
+  a.run(`showTab('file')`);
+  assert.equal(a.run('tab'), 'now-tab');
+  assert.match(a.elements.status.textContent, /Still working/);
+  a.run(`busy = false; say('Could not keep one.', false, undefined, true); say('')`);
+  assert.equal(a.run('staying'), true);
+  assert.equal(a.elements.toastok.hidden, false);
+  a.elements.toastok.onclick();
+  assert.equal(a.run('staying'), false);
+});
+
+test('Remove in Sort takes a song out of kept and Liked, and Undo brings it back', async () => {
+  const a = await app(async () => json({}));
+  spy(a);
+  const about = n => ({ name: n, artist: 'x' });
+  a.set('batch', [{ ...song('one'), mark: 'keep' }]);
+  a.set('keeps', { one: about('one'), old: about('old') });
+  a.set('judged', ['x|one', 'x|old']);
+  a.run(`owned = [{ id: 'list', name: 'Mine' }]; kept = [{ uri: 'one', name: 'one', artist: 'x' }, { uri: 'old', name: 'old', artist: 'x' }]; renderKept()`);
+  const settle = async () => { while (a.run('busy')) await wait(); };
+  a.run('removeKept(kept[0])');
+  await settle();
+  assert.deepEqual([...a.run('calls')], ['DELETE /me/library']);
+  assert.equal(a.get('keeps').one, false);
+  assert.equal(a.get('batch')[0].mark, 'skip');
+  assert.equal(a.run('sortSong.uri'), 'old');
+  a.run('removeKept(kept[0])'); // a quick extra tap
+  assert.equal(a.run('kept.length'), 1);
+  a.run('removedAt = 0; removeKept(kept[0])'); // from an earlier batch
+  await settle();
+  assert.equal(a.get('keeps').old, false);
+  a.elements.toastundo.onclick();
+  await settle();
+  assert.deepEqual([...a.run('calls')], ['DELETE /me/library', 'DELETE /me/library', 'PUT /me/library']);
+  assert.deepEqual(a.get('keeps').old, about('old'));
+  assert.equal(a.run('sortSong.uri'), 'old');
+  assert.ok(a.get('judged').includes('x|one')); // never suggested again
+});
+
+test('a song that cannot be removed stays', async () => {
+  const a = await app(async () => json({}));
+  a.run(`api = async () => { throw new Error('limit'); }; kept = [{ uri: 'one', name: 'one', artist: 'x' }]; owned = [{ id: 'l', name: 'L' }]`);
+  a.set('keeps', { one: { name: 'one', artist: 'x' } });
+  a.run('removeKept(kept[0])');
+  while (a.run('busy')) await wait();
+  assert.equal(a.run('kept.length'), 1);
+  assert.ok(a.get('keeps').one);
+  assert.equal(a.elements.status.textContent, 'limit');
 });
