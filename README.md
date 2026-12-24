@@ -6,7 +6,7 @@
 
 A small web app for your own Spotify, on your phone and computer.
 
-[Set it up](#set-it-up) · [How it works](#how-it-works) · [Where your data is](#where-your-data-is) · [Common problems](#common-problems)
+[Set it up](#set-it-up) · [How it works](#how-it-works) · [Under the hood](#under-the-hood) · [Where your data is](#where-your-data-is) · [Common problems](docs/SETUP.md#common-problems)
 
 <img src="screenshots/desktop-now.png" width="820" alt="Now screen on a computer: large cover, song controls and a Bored, switch button">
 
@@ -16,7 +16,7 @@ A small web app for your own Spotify, on your phone and computer.
 
 - **Now:** Play, pause and skip. **Bored, switch** moves you to another of your playlists. The one you left rests for two weeks; **Playlists** lets you play any of them or wake a resting one.
 - **Finds:** 10 new songs from artists close to the ones you pick. Keep or Skip. You can add 10 more when all are checked, or after a week; songs you have not checked stay.
-- **Sort:** File each song you kept into one of your playlists with one tap, or remove it.
+- **Sort:** File each song you kept into one of your playlists with one tap, or remove it. A filed song leaves Liked Songs, and Undo puts it back.
 
 Your phone and computer share one memory, so you can stop on one and carry on with the other. Keeps made offline are sent when you are back online.
 
@@ -41,53 +41,28 @@ Your phone and computer share one memory, so you can stop on one and carry on wi
 
 Everything runs in your own free Cloudflare account. It is plain HTML, CSS and JavaScript, with no build step and nothing to install but Node.js.
 
-## What you need
+## Under the hood
 
-- [Node.js](https://nodejs.org) 22.19 or newer (the "LTS" download).
-- A free [Cloudflare](https://dash.cloudflare.com/sign-up) account.
-- Spotify **Premium**.
-- [Git](https://git-scm.com), to copy the project and get updates.
+```mermaid
+flowchart LR
+    B["Browser<br>(phone or computer)"]
+    W["Your Cloudflare Worker"]
+    S["Spotify"]
+    D[("D1 database")]
+    Z["Deezer"]
+    B -- "sign in, play, search, file" --> S
+    B -- "sync, song lookups" --> W
+    W -- "whose sign-in is this?" --> S
+    W -- "picks and history" --> D
+    W -- "similar artists, top songs" --> Z
+```
 
-## Set it up
+- **Keep and Skip do not wait for the network.** The screen changes at once. Likes go into a queue saved in the browser, so a Keep made offline survives closing the app and is sent later.
+- **Two devices, one memory.** Each synced item carries a timestamp and the newest wins. Keeps, filing records and checked songs are merged entry by entry instead, so an older copy from one device does not erase what the other added.
+- **No client secret.** The browser signs in with PKCE. The Worker accepts a sync only when Spotify says the token is yours, then remembers a hash of it for an hour to save requests.
+- **Careful with Spotify's rate limit.** The Now screen does not poll on a loop. When Spotify names a wait longer than 30 seconds, the app remembers it and holds back that kind of request until it is over.
 
-1. Copy the project and go into its folder.
-
-       git clone https://github.com/blackstars21/playlist-rotate.git
-       cd playlist-rotate
-
-2. Run the setup and answer its questions.
-
-       node setup.mjs
-
-3. A browser opens for Cloudflare. Sign in and allow access.
-4. Check the account it shows, then choose an app name, a Worker name (part of your web address) and, if you like, a main playlist.
-5. It publishes the app and shows your address.
-6. Follow its Spotify steps at [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard):
-   create an app, add your address **with the `/` at the end** as the Redirect URI, and copy the **Client ID**.
-   Never copy the client secret: this app does not use it.
-7. Paste the Client ID, then the link to your Spotify profile.
-8. Open your address and tap **Connect Spotify**.
-
-You can run `node setup.mjs` again at any time. It carries on where it stopped, and asks before changing anything.
-
-## Add it to your phone
-
-Open your address in the phone's browser and connect Spotify there too. To get an icon:
-on iPhone use Safari, Share, **Add to Home Screen**; on Android use Chrome, menu, **Add to Home screen**.
-To play music, have the Spotify app open on a device.
-
-## Update
-
-    git pull
-    npm run deploy
-
-Your settings are in two files that git ignores, `public/config.js` and `wrangler.jsonc`, so updating never touches them.
-Keep a copy of them if you move to another computer.
-
-## Change the suggested artists
-
-Edit the `groups` in `public/config.js`, then `npm run deploy`. The first group counts double when finding songs.
-You can also type any artist in the app.
+The app has no framework and no build step: `public/` is served as it is. The [tests](test) run the browser scripts, the Worker and the setup script against stand-ins.
 
 ## Where your data is
 
@@ -99,34 +74,24 @@ You can also type any artist in the app.
 Anyone who knows your address can see the app name, main playlist name, suggested artists and Client ID.
 None of these is a secret, and they give no access to your account or your data.
 
-## Delete everything
+## Set it up
 
-Use the names from your `wrangler.jsonc`:
+You need [Node.js](https://nodejs.org) 22.19 or newer, [Git](https://git-scm.com), a free [Cloudflare](https://dash.cloudflare.com/sign-up) account and Spotify **Premium**.
 
-    npx wrangler delete
-    npx wrangler d1 delete <database name>
+    git clone https://github.com/blackstars21/playlist-rotate.git
+    cd playlist-rotate
+    node setup.mjs
 
-Then delete your app at developer.spotify.com/dashboard, remove it at
-[spotify.com/account/apps](https://www.spotify.com/account/apps/), clear the site's data in your browser,
-and delete the "... finds" playlist in Spotify. Songs you filed stay in your playlists.
+The setup asks its questions, publishes the app to your Cloudflare account and walks you through the Spotify side.
+
+The **[setup guide](docs/SETUP.md)** has every step, adding it to your phone, [updating](docs/SETUP.md#update),
+[changing the suggested artists](docs/SETUP.md#change-the-suggested-artists), [deleting everything](docs/SETUP.md#delete-everything)
+and [common problems](docs/SETUP.md#common-problems).
+
+Each copy syncs for one person. A friend who wants to use it should set up their own copy with their own accounts.
 
 ## Tests
 
     node --test
 
 They use stand-ins and never contact Cloudflare, Spotify or Deezer.
-
-## Common problems
-
-| What you see | What to do |
-|---|---|
-| "Finish setup" page | Run `node setup.mjs`, or `npm run deploy` if it already finished. |
-| "INVALID_CLIENT: Invalid redirect URI" | In the Spotify dashboard, the Redirect URI must be your address exactly, ending in `/`. |
-| Spotify refuses sign-in or everything says error 403 | Add yourself under User Management. The app owner needs Premium. |
-| Phone and computer do not match | The saved Spotify user ID is wrong. Run setup again, answer n to "Keep these?" and paste your profile link. |
-| "Open Spotify first" | Open the Spotify app and play anything for a moment. |
-| "Spotify asked to slow down" | Wait the time it names. |
-| Windows says "running scripts is disabled" for `npm` or `npx` | Use Command Prompt instead of PowerShell. |
-| Setup cannot start Wrangler | Check your internet, then `npx wrangler --version`. |
-
-Each copy syncs for one person. A friend who wants to use it should set up their own copy with their own accounts.
