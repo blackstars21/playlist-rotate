@@ -449,6 +449,25 @@ async function openFinds() {
   if (batch().length && !load('batchAt', null)) save('batchAt', Date.now()); // batch from before weekly finds
   renderSeeds();
   renderFinds();
+  await fillCovers();
+}
+
+// Songs found before covers were saved have none. The finds playlist holds them all, so one read gets every cover.
+async function fillCovers() {
+  const list = load('findsPlaylist', null);
+  if (!list || batch().every(s => s.image !== undefined)) return;
+  let items;
+  try {
+    items = await getAll(`/playlists/${list.id}/items?limit=100`);
+  } catch (e) {
+    return console.warn('No covers', e.message); // the page works without them; the next visit tries again
+  }
+  const found = new Map(items.map(x => x.item || x.track).filter(Boolean).map(t => [t.linked_from?.uri || t.uri, t]));
+  // Read again: songs may have been judged meanwhile. '' = none to be had, so it is not asked again.
+  save('batch', batch().map(s => s.image !== undefined ? s : {
+    ...s, image: found.get(s.uri)?.album?.images?.[0]?.url || '', url: s.url || found.get(s.uri)?.external_urls?.spotify
+  }));
+  renderFinds();
 }
 
 const choose = mark => () => {

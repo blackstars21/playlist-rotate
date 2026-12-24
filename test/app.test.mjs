@@ -510,6 +510,25 @@ test('the title filter drops other versions, not songs that mention a language',
   }
 });
 
+test('finds saved without covers get them in one request, and marks made meanwhile stay', async () => {
+  const a = await app(async () => json({}));
+  a.set('findsPlaylist', { id: 'f', uri: 'uf' });
+  a.set('batch', [song('one'), song('two'), song('gone')]);
+  a.run(`var reads = 0, fail = true, answer;
+    getAll = () => { reads++; if (fail) return Promise.reject(new Error('limit')); return new Promise(r => { answer = r; }); };`);
+  await a.run('openFinds()'); // a refusal is quiet and changes nothing
+  assert.equal(a.get('batch')[0].image, undefined);
+  a.run('fail = false; var opening = openFinds()');
+  a.set('batch', [{ ...song('one'), mark: 'skip' }, song('two'), song('gone')]);
+  a.run(`answer([{ item: { uri: 'one', album: { images: [{ url: 'pic1' }] } } },
+    { item: { uri: 'other', linked_from: { uri: 'two' }, album: { images: [{ url: 'pic2' }] } } }])`);
+  await a.run('opening');
+  assert.deepEqual(a.get('batch').map(s => [s.mark, s.image]), [['skip', 'pic1'], [null, 'pic2'], [null, '']]);
+  assert.equal(a.elements.findart.dataset.src, 'pic2');
+  await a.run('openFinds()');
+  assert.equal(a.run('reads'), 2);
+});
+
 test('Keeps made without a connection stay, and are sent when it is back', async () => {
   const a = await app(async () => json({}));
   a.run(`var calls = [], offline = true;
