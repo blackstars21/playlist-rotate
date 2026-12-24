@@ -1,61 +1,20 @@
-// Loads the browser scripts together, with the browser and the network faked.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
 import worker from '../worker.js';
+import { app, json, wait, signedIn, TEST_GENRE } from '../testkit/app.mjs';
+import { d1 } from '../testkit/d1.mjs';
 
-// Just enough of a page element to see what was put on it.
-function element(tag = 'div') {
-  const attrs = {};
-  const node = {
-    tagName: tag, className: '', textContent: '', children: [], dataset: {}, style: { setProperty() {} },
-    classList: {
-      add: c => { node.className = [...new Set([...node.className.split(' '), c])].join(' ').trim(); },
-      remove: c => { node.className = node.className.split(' ').filter(x => x !== c).join(' '); }
-    },
-    append: (...items) => node.children.push(...items),
-    replaceChildren: (...items) => { node.children = items; },
-    setAttribute: (k, v) => { attrs[k] = String(v); }, getAttribute: k => attrs[k] ?? null, toggleAttribute() {},
-    contains: () => false, querySelector: () => null, querySelectorAll: () => []
-  };
-  return node;
-}
-
-const CONFIG = {
-  appName: 'Test App', clientId: 'a'.repeat(32), mainPlaylist: 'All songs',
-  groups: [{ label: 'One', artists: ['Alpha'] }, { label: 'Two', artists: ['Beta'] }]
-};
-
-// `saved`: what this browser already had before the app opened. `config`: what config.js would set.
-async function app(fetch, saved = {}, config = CONFIG) {
-  const store = new Map(Object.entries(saved)), elements = {};
-  const page = vm.createContext({
-    console: { warn() {} }, fetch, Blob, AbortSignal, URL, URLSearchParams, setTimeout: () => 0, clearTimeout() {},
-    location: { origin: 'http://test', search: '' },
-    localStorage: {
-      getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k)
-    },
-    document: { body: element(), getElementById: id => elements[id] ||= element(), createElement: element, addEventListener() {} },
-    window: { addEventListener() {}, CONFIG: config }
-  });
-  for (const f of ['auth', 'sync', 'spotify', 'app', 'finds', 'file', 'now']) {
-    vm.runInContext(readFileSync(new URL(`../public/${f}.js`, import.meta.url), 'utf8'), page);
-  }
-  await new Promise(setImmediate); // let boot() finish
-  const run = code => vm.runInContext(code, page);
-  const set = (k, v) => store.set(k, JSON.stringify(v));
-  const get = k => JSON.parse(store.get(k) ?? 'null');
-  if (!store.has('tokens')) set('tokens', { access: 'a', expiresAt: Date.now() + 3600000, authAt: Date.now() });
-  return { run, set, get, elements, store };
-}
-
-const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+// A worker with its own database, and a way to send it one genre's data.
+const server = () => ({ DB: d1(), OWNER: 'me' });
+const ENTRY = { test: { v: TEST_GENRE, t: 1 } };
+const post = (env, body, token = 't') => worker.fetch(new Request('http://test/sync', {
+  method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: typeof body === 'string' ? body : JSON.stringify(body)
+}), env);
 
 test('sync: newer wins, older is ignored, first meeting keeps both lists', async () => {
-  const a = await app(async () => json({
+  const a = await app(async () => json({ data: {
     current: { v: 'theirs', t: 50 }, picks: { v: [{ id: 'old' }], t: 5 }, judged: { v: ['x'], t: 50 }
-  }));
+  } }));
   a.set('current', 'mine'); a.set('picks', [{ id: 'new' }]); a.set('judged', ['y']);
   a.set('stamps', { current: 10, picks: 10 });
   await a.run('sync()');
@@ -204,19 +163,13 @@ test('a long slow-down is remembered and nothing more of that kind is sent', asy
 });
 
 test('worker asks Spotify who you are once per token, and never remembers a refusal', async t => {
-  const rows = new Map();
-  const DB = { prepare: sql => ({ bind: (user, data) => ({
-    first: async () => rows.has(user) ? { data: rows.get(user) } : null,
-    run: async () => rows.set(user, data)
-  }) }) };
   let asked = 0;
   t.mock.method(globalThis, 'fetch', async (url, o) => { asked++; return json({ id: o.headers.Authorization === 'Bearer good' ? 'me' : 'them' }); });
-  const call = async token => (await worker.fetch(new Request('http://test/sync', {
-    method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: '{}'
-  }), { DB, OWNER: 'me' })).status;
+  const env = server();
+  const call = async token => (await post(env, {}, token)).status;
   assert.deepEqual([await call('good'), await call('good'), await call('bad'), await call('bad')], [200, 200, 403, 403]);
   assert.equal(asked, 3);
-  assert.ok(![...rows.values()].join().includes('good'));
+  assert.ok(!Object.values(env.DB.dump()).join().includes('good'));
 });
 
 test('finds reads likes only back to the newest one it already has', async () => {
@@ -266,7 +219,6 @@ test('Sort offers only songs you pressed Keep on', async () => {
 });
 
 const song = n => ({ uri: n, name: n, artist: 'x', key: 'x|' + n, mark: null });
-const wait = () => new Promise(setImmediate);
 
 // Records calls; each waits until `release()` so taps can land while Spotify is busy.
 function slow(a) {
@@ -325,7 +277,7 @@ test('a like still waiting when the app closed is sent on the next open', async 
   const sent = [];
   const saved = Object.fromEntries(a.store);
   const b = await app(async (url, options) => { sent.push(options.method + ' ' + decodeURIComponent(url)); return json({}); },
-    { ...saved, listedAt: String(Date.now()), picks: JSON.stringify([{ id: 'p', name: 'P' }]) });
+    { ...saved, listedAt: String(Date.now()), 'g:test:picks': JSON.stringify([{ id: 'p', name: 'P' }]) });
   await b.run('settled()');
   assert.ok(sent.includes('PUT https://api.spotify.com/v1/me/library?uris=one'));
   assert.deepEqual(b.get('pending'), []);
@@ -351,7 +303,7 @@ test('a queue run syncs once, and an older copy does not undo a new mark', async
   const a = await app(async url => {
     if (url !== '/sync') return json({});
     syncs++;
-    return json({ batch: { v: [song('one'), song('two')], t: 5 }, judged: { v: [], t: 5 } });
+    return json({ data: { batch: { v: [song('one'), song('two')], t: 5 }, judged: { v: [], t: 5 } } });
   });
   const spotify = slow(a);
   a.set('batch', [song('one'), song('two')]);
@@ -410,52 +362,46 @@ test('data saved without pictures still shows', async () => {
 });
 
 test('the worker refuses everyone until an owner is set', async t => {
-  const DB = { prepare: () => ({ bind: () => ({ first: async () => null, run: async () => {} }) }) };
   let asked = 0;
   for (const id of [undefined, '', 'YOUR_SPOTIFY_USER_ID']) {
     // Even if Spotify answered with that very value, or with no ID at all.
     t.mock.method(globalThis, 'fetch', async () => { asked++; return json({ id }); });
-    const res = await worker.fetch(new Request('http://test/sync', {
-      method: 'POST', headers: { Authorization: 'Bearer t' }, body: '{}'
-    }), { DB, OWNER: id });
+    const res = await post({ DB: d1(), OWNER: id }, {});
     assert.equal(res.status, 403, String(id));
   }
   assert.equal(asked, 0);
 });
 
 test('the worker refuses another Spotify user, and one with no ID', async t => {
-  const rows = new Map();
-  const DB = { prepare: () => ({ bind: (user, data) => ({
-    first: async () => rows.has(user) ? { data: rows.get(user) } : null, run: async () => rows.set(user, data)
-  }) }) };
+  const env = server();
   for (const answer of [{ id: 'someone-else' }, {}]) {
     t.mock.method(globalThis, 'fetch', async () => json(answer));
-    const res = await worker.fetch(new Request('http://test/sync', {
-      method: 'POST', headers: { Authorization: 'Bearer t' }, body: '{"picks":{"v":[],"t":1}}'
-    }), { DB, OWNER: 'me' });
+    const res = await post(env, { genre: 'test', genres: ENTRY, data: { picks: { v: [], t: 1 } } });
     assert.equal(res.status, 403);
   }
-  assert.equal(rows.size, 0);
+  assert.deepEqual(env.DB.dump(), {});
 });
 
 test('without settings the app shows Finish setup and sends nothing', async () => {
-  for (const config of [undefined, {}, { clientId: '' }, { clientId: 'YOUR_SPOTIFY_CLIENT_ID' }]) {
+  for (const config of [null, {}, { clientId: '' }, { clientId: 'YOUR_SPOTIFY_CLIENT_ID' }]) {
     const sent = [];
     const a = await app(async url => { sent.push(url); return json({}); },
-      { tokens: JSON.stringify({ access: 'a', expiresAt: Date.now() + 3600000 }) }, config ?? null);
+      { tokens: signedIn(), picks: '[{"id":"old"}]' }, {}, config);
     assert.equal(a.elements.setup.hidden, false);
     assert.equal(a.elements.appname.textContent, 'Playlist Rotate');
     assert.deepEqual(sent, []);
   }
 });
 
-test('with settings there is no Finish setup, and the name is shown', async () => {
+test('the app has its name, and the title says the genre', async () => {
   const a = await app(async () => json({}));
   assert.equal(a.elements.setup, undefined);
   assert.equal(a.elements.appname.textContent, 'Test App');
+  assert.equal(a.elements.genrename.textContent, 'Test');
+  assert.equal(a.document.title, 'Test · Test App');
 });
 
-const noMain = { ...CONFIG, mainPlaylist: '' };
+const noMain = { test: { ...TEST_GENRE, main: '' } };
 const words = node => typeof node === 'string' ? node : [node.textContent, ...node.children.map(words)].join(' ');
 
 test('no main playlist: a song goes only where you tap, with no "Just" row', async () => {
@@ -487,14 +433,14 @@ test('with a main playlist the "Just" row and footnote use its name', async () =
   assert.match(words(a.elements.keptlist), /Also goes in All songs, and leaves Liked Songs\.[\s\S]*Just All songs/);
 });
 
-test('artist groups come from the settings, and the labels say how they count', async () => {
+test('artist groups come from the genre, and the labels say how they count', async () => {
   const a = await app(async () => json({}));
   a.run('renderSeeds()');
   assert.equal(a.elements['grouplabel-a'].textContent, 'One (counts double)');
   assert.equal(a.elements['grouplabel-b'].textContent, 'Two (counts once)');
   assert.equal(words(a.elements['group-a']).trim(), 'Alpha');
   assert.equal(words(a.elements['group-b']).trim(), 'Beta');
-  const empty = await app(async () => json({}), {}, { ...CONFIG, groups: [] });
+  const empty = await app(async () => json({}), {}, { test: { ...TEST_GENRE, groups: [{ label: '', artists: [] }, { label: '', artists: [] }] } });
   empty.set('seeds', ['Typed']);
   empty.run('renderSeeds()');
   assert.match(words(empty.elements['group-a']), /Typed/);
@@ -503,7 +449,7 @@ test('artist groups come from the settings, and the labels say how they count', 
 
 test('the title filter drops other versions, not songs that mention a language', async () => {
   const a = await app(async () => json({}));
-  const bad = title => a.run(`BAD_TITLE.test(${JSON.stringify(title)})`);
+  const bad = title => a.run(`badTitle([]).test(${JSON.stringify(title)})`);
   for (const t of ['Song (Japanese)', 'Song [English]', 'Song - Korean', 'Song (Spanish Ver.)', 'Song - French Version', 'Song (Live)', 'Song - Karaoke']) {
     assert.equal(bad(t), true, t);
   }
@@ -647,14 +593,9 @@ test('Sort asks about keeps by song, 40 at a time, and an empty Sort asks nothin
 });
 
 test('worker: an old copy never erases keeps, and removals stay removed', async t => {
-  const rows = new Map();
-  const DB = { prepare: () => ({ bind: (user, data) => ({
-    first: async () => rows.has(user) ? { data: rows.get(user) } : null, run: async () => rows.set(user, data)
-  }) }) };
   t.mock.method(globalThis, 'fetch', async () => json({ id: 'me' }));
-  const send = async body => (await worker.fetch(new Request('http://test/sync', {
-    method: 'POST', headers: { Authorization: 'Bearer t' }, body: JSON.stringify(body)
-  }), { DB, OWNER: 'me' })).json();
+  const env = server();
+  const send = async data => (await (await post(env, { genre: 'test', genres: ENTRY, data })).json()).data;
   await send({ keeps: { v: { a: true, b: true }, t: 100 }, judged: { v: ['a', 'b'], t: 100 }, current: { v: 'x', t: 100 } });
   const out = await send({ keeps: { v: { z: true }, t: 200 }, judged: { v: ['z'], t: 200 }, current: { v: 'y', t: 50 } });
   assert.deepEqual(out.keeps, { v: { a: true, b: true, z: true }, t: 200 });
@@ -709,26 +650,20 @@ test('playback does not wait for a slow sync', async () => {
 });
 
 test('worker and app: old finds on one device never replace newer ones', async t => {
-  const rows = new Map();
-  const DB = { prepare: () => ({ bind: (user, data) => ({
-    first: async () => rows.has(user) ? { data: rows.get(user) } : null, run: async () => rows.set(user, data)
-  }) }) };
   t.mock.method(globalThis, 'fetch', async () => json({ id: 'me' }));
-  const env = { DB, OWNER: 'me' };
-  const send = body => worker.fetch(new Request('http://test/sync', {
-    method: 'POST', headers: { Authorization: 'Bearer t' }, body: typeof body === 'string' ? body : JSON.stringify(body)
-  }), env);
-  await send({ batch: { v: [song('new')], t: 100 }, batchAt: { v: 2000, t: 100 } });
-  const a = await app(async (url, o) => url === '/sync' ? send(o.body) : json({}));
+  const env = server();
+  const saved = () => JSON.parse(env.DB.dump()['me/g/test']);
+  await post(env, { genre: 'test', genres: ENTRY, data: { batch: { v: [song('new')], t: 100 }, batchAt: { v: 2000, t: 100 } } });
+  const a = await app(async (url, o) => url === '/sync' ? post(env, o.body) : json({}));
   a.set('batch', [song('old')]);
   a.set('batchAt', 1000);
   a.set('stamps', { batch: 200, batchAt: 50 }); // tapped after the other device searched
   await a.run('sync()');
   assert.equal(a.get('batch')[0].uri, 'new');
-  assert.equal(JSON.parse(rows.get('me')).batch.v[0].uri, 'new');
+  assert.equal(saved().batch.v[0].uri, 'new');
   a.run(`setMark(batch()[0], null, 'skip')`);
   await a.run('sync()');
-  assert.equal(JSON.parse(rows.get('me')).batch.v[0].mark, 'skip'); // normal changes still go through
+  assert.equal(saved().batch.v[0].mark, 'skip'); // normal changes still go through
 });
 
 test('Skip on a kept song that lost its mark also unlikes it', async () => {

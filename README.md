@@ -17,6 +17,8 @@ A small web app for your own Spotify, on your phone and computer.
 - **Now:** Play, pause and skip. **Bored, switch** moves you to another of your playlists. The one you left rests for two weeks; **Playlists** lets you play any of them or wake a resting one.
 - **Finds:** 10 new songs from artists close to the ones you pick. Keep or Skip. You can add 10 more when all are checked, or after a week; songs you have not checked stay.
 - **Sort:** File each song you kept into one of your playlists with one tap, or remove it. A filed song leaves Liked Songs, and Undo puts it back.
+- **Genres:** Keep each kind of music apart, with its own playlists, artists, history and finds. One tap switches: the button at the top (in the sidebar on a computer). Add a genre there, or edit its name, main playlist, suggested artists and words to avoid in song titles.
+- **Download my data:** In the genre list. Saves what the app remembers as a file, without your sign-in.
 
 Your phone and computer share one memory, so you can stop on one and carry on with the other. Keeps made offline are sent when you are back online.
 
@@ -67,11 +69,13 @@ The app has no framework and no build step: `public/` is served as it is. The [t
 ## Where your data is
 
 - In your browser: your sign-in and what the app remembers.
-- In your own Cloudflare database: your picked playlists, artists and Keep / Skip history, so your devices match.
+- In your own Cloudflare database: your genres, and each one's picked playlists, artists and Keep / Skip history, so your devices match.
+  If you updated from a version without genres, what you had then is still there too, with a backup copy.
+- **Download my data** (in the genre list) saves it as a file. There is no button to load it back.
 - Spotify sign-in happens between your browser and Spotify. Your server only checks that a sync request is from you.
 - Only artist names are sent to Deezer, which finds the new songs.
 
-Anyone who knows your address can see the app name, main playlist name, suggested artists and Client ID.
+Anyone who knows your address can see what is in `public/config.js`: the app name, main playlist name, suggested artists and Client ID.
 None of these is a secret, and they give no access to your account or your data.
 
 ## Set it up

@@ -1,17 +1,32 @@
 // New finds (option A): starts from artists you tap or type, learns only from Keep / Skip.
 // Only artist names go to Deezer. Your Spotify data does not.
-// The two suggested artist groups come from config.js. The first counts double, and so do typed names.
-const [GROUP_A, GROUP_B] = [0, 1].map(i => ({ label: CONFIG.groups?.[i]?.label || '', artists: CONFIG.groups?.[i]?.artists || [] }));
+// Each genre suggests two artist groups. The first counts double, and so do typed names.
+const artistGroups = () => [0, 1].map(i => ({ label: info()?.groups?.[i]?.label || '', artists: info()?.groups?.[i]?.artists || [] }));
 const MIN_SEEDS = 10;
 const BATCH = 10;
-// Other versions of a song. A language counts only when it labels a version, such as "(Japanese)" or "- English".
+// Other versions of a song.
+const VERSIONS = 'inst|instrumental|karaoke|remix|live|sped up|slowed|cover|acapella|ver|version';
+// Without words of its own, a language counts only when it labels a version, such as "(Japanese)" or "- English".
 const LANGUAGES = 'arabic|cantonese|chinese|english|french|german|hindi|indonesian|italian|japanese|korean|mandarin|portuguese|russian|spanish|tagalog|thai|turkish|vietnamese';
-const BAD_TITLE = new RegExp(String.raw`\b(inst|instrumental|karaoke|remix|live|sped up|slowed|cover|acapella|ver|version)\b|[([]\s*(${LANGUAGES})\s*[)\]]|\s-\s*(${LANGUAGES})\s*$`, 'i');
+
+// A genre's own words to avoid. Latin ones count as whole words, others anywhere in the title.
+function badTitle(words = []) {
+  if (!words.length) return new RegExp(String.raw`\b(${VERSIONS})\b|[([]\s*(${LANGUAGES})\s*[)\]]|\s-\s*(${LANGUAGES})\s*$`, 'i');
+  const escape = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const latin = words.filter(w => !/(?!\p{Script=Latin})\p{L}/u.test(w));
+  const plain = latin.filter(w => /^\w(.*\w)?$/.test(w)).map(escape);
+  // `\b` only knows plain letters, so "édition" or "8-bit!" need their own rule.
+  const edged = latin.filter(w => !/^\w(.*\w)?$/.test(w)).map(escape);
+  const anywhere = words.filter(w => !latin.includes(w)).map(escape);
+  const main = new RegExp([String.raw`\b(${[VERSIONS, ...plain].join('|')})\b`, ...anywhere].join('|'), 'i');
+  const rest = edged.length && new RegExp(String.raw`(?<![\p{L}\p{N}])(${edged.join('|')})(?![\p{L}\p{N}])`, 'iu');
+  return { test: title => main.test(title) || !!rest && rest.test(title) };
+}
 
 const norm = s => s.toLowerCase().normalize('NFKC').replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^\p{L}\p{N}]/gu, '');
 const songKey = (artist, title) => norm(artist) + '|' + norm(title);
 const seeds = () => load('seeds', []);
-const batch = () => load('batch', []);
+const batch = (g = genre) => load('batch', [], g);
 const shuffled = list => list.map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
 
 async function deezer(path) {
@@ -43,7 +58,7 @@ async function rankArtists() {
     say(`Looking around ${name} (${i + 1} of ${seeds().length})`);
     const id = await artistId(name);
     if (!id) { missing.push(name); continue; }
-    const weight = GROUP_B.artists.includes(name) ? 1 : 2;
+    const weight = artistGroups()[1].artists.includes(name) ? 1 : 2;
     add(id, name, weight * 0.6); // your own artists too, for songs you missed
     (await deezer('related/' + id)).forEach((r, pos) => add(r.id, r.name, weight * (1 - pos / 20)));
   }
@@ -65,8 +80,8 @@ const trackKeys = t => (t?.name ? t.artists.map(a => songKey(a.name, t.name)) : 
 // Every song in your playlists and likes, so finds never repeats them.
 // Stays in this browser. A playlist is only re-read after it changes, and likes only back to the last one seen.
 async function knownSongs() {
-  const mine = load('findsPlaylist', null)?.id;
-  const lists = (await getAll('/me/playlists?limit=50')).filter(p => p && p.id !== mine)
+  const finds = findsIds(); // no genre's finds count as songs you have
+  const lists = (await getAll('/me/playlists?limit=50')).filter(p => p && !finds.has(p.id))
     .map(p => ({ id: p.id, stamp: p.snapshot_id, path: `/playlists/${p.id}/items?limit=100` }));
   const old = load('known', {});
   const cache = old.liked ? { liked: old.liked } : {};
@@ -127,7 +142,7 @@ async function findSongs() {
     if (!picked.length) throw e;
     throw Object.assign(new Error(`${picked.length} found so far, saved for the next try. ${problem(e)}`), { code: e.code, status: e.status });
   }
-  localStorage.removeItem('found');
+  forget('found');
   save('batchAt', Date.now());
   renderFinds();
   say(`${picked.length} new songs ready.` + (missing.length ? ` Not found: ${missing.join(', ')}.` : ''));
@@ -136,13 +151,14 @@ async function findSongs() {
 // Adds songs to `picked` until there are enough.
 async function searchSongs(artists, picked, done, known) {
   let tried = 0;
+  const bad = badTitle(info()?.words);
   for (const artist of artists) {
     if (picked.length >= BATCH || tried >= 30) break;
     if (picked.some(s => s.artist === artist.name)) continue; // one song per artist
     tried++;
     say(`Finding songs: ${picked.length} of ${BATCH}`);
     const tracks = (await deezer('top/' + artist.id))
-      .filter(t => t.artist.id === artist.id && !BAD_TITLE.test(t.title) && !done.has(songKey(artist.name, t.title)) && !known.has(songKey(artist.name, t.title)));
+      .filter(t => t.artist.id === artist.id && !bad.test(t.title) && !done.has(songKey(artist.name, t.title)) && !known.has(songKey(artist.name, t.title)));
     // Skip the 3 biggest hits when there is enough to choose from: more B-sides.
     for (const t of shuffled(tracks.length > 6 ? tracks.slice(3) : tracks).slice(0, 3)) {
       const match = await onSpotify(artist.name, t.title);
@@ -159,7 +175,7 @@ async function searchSongs(artists, picked, done, known) {
 
 async function fillPlaylist(uris) {
   const make = async () => {
-    const made = await api('POST', '/me/playlists', { name: `${APP_NAME} finds`, public: false, description: `Refilled by ${APP_NAME}.` });
+    const made = await api('POST', '/me/playlists', { name: `${info()?.name} finds (${APP_NAME})`, public: false, description: `Refilled by ${APP_NAME}.` });
     save('findsPlaylist', { id: made.id, uri: made.uri });
     return made.id;
   };
@@ -174,7 +190,12 @@ async function fillPlaylist(uris) {
 
 // Keep and Skip change the screen at once. Spotify hears about it from a queue that never blocks a tap.
 // Waiting likes are saved on this device, so closing the app does not lose them.
-const pending = () => load('pending', []);
+// Each carries its genre, so it is always finished there, whatever is on screen by then.
+// A Keep queued before there were genres names none. It belongs to `first`, and is still sent once.
+const pending = () => load('pending', []).map(j => j.genre ? j : { ...j, genre: FIRST, old: true });
+// Where such a job's marks are kept: the plain keys until this device's old data is in `first`, so that
+// nothing half-filled is saved there. The change then travels with the rest of the old data.
+const jobHome = job => job.old && (!load('ready', false, FIRST) || oldUnsent()) ? OLD : job.genre;
 const dropJobs = test => save('pending', pending().filter(j => !test(j)));
 let queue = null;       // the run in progress
 let wantPlay = null;    // the newest Keep or Skip whose next song has not been started
@@ -194,23 +215,23 @@ function resumePending() {
 }
 
 // Everything this device remembers about one mark changing.
-function setMark(song, from, to) {
-  const songs = batch();
+function setMark(song, from, to, g = genre) {
+  const songs = batch(g);
   const found = songs.find(s => s.uri === song.uri);
-  if (found) { found.mark = to; save('batch', songs); }
-  const stats = load('artistStats', {});
+  if (found) { found.mark = to; save('batch', songs, g); }
+  const stats = load('artistStats', {}, g);
   const a = stats[song.artist] || { seen: 0, keep: 0 };
   a.seen += (to ? 1 : 0) - (from ? 1 : 0);
   a.keep = Math.max(0, a.keep + (to === 'keep' ? 1 : 0) - (from === 'keep' ? 1 : 0));
-  save('artistStats', { ...stats, [song.artist]: a });
-  const judged = new Set(load('judged', []));
+  save('artistStats', { ...stats, [song.artist]: a }, g);
+  const judged = new Set(load('judged', [], g));
   to ? judged.add(song.key) : judged.delete(song.key);
-  save('judged', [...judged]);
-  const keeps = load('keeps', null); // not there yet: Sort fills it in on first open
+  save('judged', [...judged], g);
+  const keeps = load('keeps', null, g); // not there yet: Sort fills it in on first open
   if (keeps) {
     const { [song.uri]: was, ...others } = keeps;
-    if (to === 'keep') save('keeps', { ...others, [song.uri]: about(song) });
-    else if (was) save('keeps', { ...others, [song.uri]: false }); // `false`, so another device's copy does not bring it back
+    if (to === 'keep') save('keeps', { ...others, [song.uri]: about(song) }, g);
+    else if (was) save('keeps', { ...others, [song.uri]: false }, g); // `false`, so another device's copy does not bring it back
   }
 }
 
@@ -231,13 +252,13 @@ function judge(uri, mark) {
   if (mark === 'keep' || from === 'keep') {
     const jobs = pending();
     const like = mark === 'keep';
-    const last = jobs.filter(j => j.uri === uri).pop();
+    const last = jobs.filter(j => j.uri === uri && j.genre === genre).pop();
     // Opposite changes that have not been sent cancel out.
     if (last && !last.started && last.like !== like) jobs.splice(jobs.indexOf(last), 1);
-    else jobs.push({ id: Date.now() + Math.random(), uri, like, from, to: mark, song: { uri, key: song.key, ...about(song) } });
+    else jobs.push({ id: Date.now() + Math.random(), genre, uri, like, from, to: mark, song: { uri, key: song.key, ...about(song) } });
     save('pending', jobs);
   }
-  wantPlay = mark ? uri : null;
+  wantPlay = mark ? { uri, genre } : null;
   if (mark) tapped.add(uri);
   renderFinds();
   say(mark ? `${pastTense(mark)} ${song.name}.` : '', false, mark && (() => judge(uri, null)));
@@ -249,12 +270,13 @@ let stalled = false; // Spotify could not be reached, so the queue waits
 // Sends one waiting like or unlike. False means stop and keep it for later: coming back to the app,
 // getting a connection or the next tap tries again.
 async function send(job, lost) {
+  const g = job.genre, home = jobHome(job);
   save('pending', pending().map(j => j.id === job.id ? { ...j, started: true } : j));
   const uris = '/me/library?uris=' + encodeURIComponent(job.uri);
   try {
     if (job.like) await api('PUT', uris);
     else {
-      await unfile(job.uri, false); // undoing a Keep also takes it back out of the playlist you filed it in
+      await unfile(job.uri, false, home); // undoing a Keep also takes it back out of the playlist you filed it in
       await api('DELETE', uris);
     }
     dropJobs(j => j.id === job.id);
@@ -267,14 +289,15 @@ async function send(job, lost) {
     }
     if (passing(e)) { stalled = true; return false; }
     // A like that never happened needs no unlike.
-    dropJobs(j => j.id === job.id || (job.like && j.uri === job.uri && !j.like));
-    const now = batch().find(s => s.uri === job.uri);
+    const same = j => j.uri === job.uri && j.genre === g;
+    dropJobs(j => j.id === job.id || (job.like && same(j) && !j.like));
+    const now = batch(home).find(s => s.uri === job.uri);
     // Put it back, unless you have changed it again since.
-    if (!pending().some(j => j.uri === job.uri) && (!now || now.mark === job.to)) {
-      setMark(job.song, job.to, job.from);
+    if (!pending().some(same) && (!now || now.mark === job.to)) {
+      setMark(job.song, job.to, job.from, home);
       renderFinds();
     }
-    lost.push({ name: job.song.name, like: job.like, why: problem(e) });
+    lost.push({ name: job.song.name, genre: g, like: job.like, why: problem(e) });
   }
   return true;
 }
@@ -282,7 +305,7 @@ async function send(job, lost) {
 async function work() {
   await null; // let the tap finish first
   const lost = [];
-  let trouble, last;
+  let trouble, troubleIn, last;
   stalled = false;
   for (;;) {
     const job = pending()[0];
@@ -293,26 +316,31 @@ async function work() {
       break;
     }
     if (!wantPlay) break;
-    const uri = wantPlay;
+    const { uri, genre: g } = wantPlay;
     wantPlay = null;
-    try { await playAfter(uri); } catch (e) { trouble = e; }
+    try { await playAfter(uri, g); } catch (e) { trouble = e; troubleIn = g; }
   }
   tapped.clear();
   queue = null; // before syncing, so a tap during it starts a new run
   holdSync(false);
   if (lost.length) {
     const what = lost.every(l => l.like) ? 'keep' : 'save';
-    say(`Could not ${what} ${lost.map(l => l.name).join(', ')}. ${lost[lost.length - 1].why}`, false, undefined, true);
+    // A song from a genre you have since left is named with it.
+    const names = lost.map(l => l.genre === genre ? l.name : `${l.name} (${(info(l.genre) || PRESETS[l.genre])?.name})`);
+    say(`Could not ${what} ${names.join(', ')}. ${lost[lost.length - 1].why}`, false, undefined, true);
   } else if (stalled && last) {
     const n = pending().length;
-    say(`Saved here. ${n === 1 ? '1 change goes' : `${n} changes go`} to Spotify when it answers again.`, false, () => judge(last, null));
-  } else if (trouble) say(problem(trouble));
-  await sync();
+    say(`Saved here. ${n === 1 ? '1 change goes' : `${n} changes go`} to Spotify when it answers again.`, false,
+      last.genre === genre ? () => judge(last.uri, null) : undefined);
+  } else if (trouble && troubleIn === genre) say(problem(trouble));
+  await syncAll();
 }
 
 // After Keep or Skip, play the next find that has no Keep or Skip yet.
-async function playAfter(uri) {
-  const judged = batch().find(s => s.uri === uri);
+// After a switch of genre it neither plays nor says anything about the one you left.
+async function playAfter(uri, g) {
+  const here = () => g === genre;
+  const judged = here() && batch().find(s => s.uri === uri);
   if (!judged?.mark) return;
   const note = text => say(`${pastTense(judged.mark)} ${judged.name}. ${text}`.trim(), false, () => judge(uri, null));
   const upNext = () => {
@@ -323,13 +351,15 @@ async function playAfter(uri) {
   const list = load('findsPlaylist', null);
   if (!list || !upNext()) return note('That was the last one.');
   const now = await api('GET', '/me/player');
+  if (!here()) return;
   const next = upNext();
   // A newer tap, or an Undo, while asking: that one decides instead.
   if (wantPlay || !next || !batch().find(s => s.uri === uri)?.mark) return;
   // Already listening to a different find: leave it alone, unless you just judged that one too.
   const playing = now?.item?.linked_from?.uri || now?.item?.uri;
   if (now?.is_playing && now.context?.uri === list.uri && playing !== uri && !tapped.has(playing)) return note('');
-  const device = await play({ context_uri: list.uri, offset: { uri: next.uri } }, false, null, now?.device);
+  const device = await play({ context_uri: list.uri, offset: { uri: next.uri } }, false, null, now?.device, here);
+  if (!here()) return;
   if (!device) return note('Open Spotify to hear the next one.');
   heard(next, list.uri);
   readSoon();
@@ -357,12 +387,13 @@ function renderSeeds() {
     b.setAttribute('aria-pressed', chosen.has(name));
     return b;
   });
-  const typed = [...chosen].filter(n => !GROUP_A.artists.includes(n) && !GROUP_B.artists.includes(n));
-  $('grouplabel-a').textContent = `${GROUP_A.label || 'Artists'} (counts double)`;
-  $('grouplabel-b').textContent = `${GROUP_B.label || 'More artists'} (counts once)`;
-  $('grouplabel-b').hidden = !GROUP_B.artists.length;
-  $('group-a').replaceChildren(...chips([...GROUP_A.artists, ...typed]));
-  $('group-b').replaceChildren(...chips(GROUP_B.artists));
+  const [a, b] = artistGroups();
+  const typed = [...chosen].filter(n => !a.artists.includes(n) && !b.artists.includes(n));
+  $('grouplabel-a').textContent = `${a.label || 'Artists'} (counts double)`;
+  $('grouplabel-b').textContent = `${b.label || 'More artists'} (counts once)`;
+  $('grouplabel-b').hidden = !b.artists.length;
+  $('group-a').replaceChildren(...chips([...a.artists, ...typed]));
+  $('group-b').replaceChildren(...chips(b.artists));
   renderSeedCount();
 }
 

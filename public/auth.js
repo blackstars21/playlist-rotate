@@ -1,22 +1,32 @@
-// Spotify sign-in (PKCE: no client secret).
-// Your own settings are in config.js, which `node setup.mjs` writes. Without them nothing signs in.
-const CONFIG = window.CONFIG || {};
-const APP_NAME = CONFIG.appName || 'Playlist Rotate';
-const CLIENT_ID = CONFIG.clientId || ''; // public ID, not a secret
-const CONFIGURED = /^[0-9a-f]{32}$/i.test(CLIENT_ID);
+// Spotify sign-in (PKCE: no client secret). The settings it uses are read in presets.js.
 const REDIRECT = location.origin + '/';
 const SCOPES = 'playlist-read-private playlist-read-collaborative user-library-read user-read-playback-state user-modify-playback-state playlist-modify-private playlist-modify-public user-library-modify';
 const TOKEN_URL = 'https://accounts.spotify.com/api/token';
 
-const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-// Only real changes count, so an untouched device never overwrites a newer one.
-const save = (k, v) => {
-  const text = JSON.stringify(v);
-  const old = localStorage.getItem(k);
-  if (old === text || (old === null && text === '[]')) return; // an empty new device has nothing to say
-  localStorage.setItem(k, text);
-  if (SYNCED.includes(k)) stamp(k);
+// The genre on screen. Each tab has its own, so two tabs can differ.
+let genre = null;
+// Each genre has its own copy of these, under `g:<id>:<key>`. Everything else is shared by all genres.
+const PER_GENRE = ['picks', 'current', 'seeds', 'judged', 'artistStats', 'batch', 'batchAt', 'findsPlaylist', 'filed', 'keeps',
+  'found', 'undo', 'stamps', 'ready'];
+// Where a key is saved, or null when it belongs to a genre and there is none: then nothing is read or written.
+// OLD (takeover.js) is the plain keys saved before there were genres.
+const at = (k, g) => !PER_GENRE.includes(k) || g === OLD ? k : g ? `g:${g}:${k}` : null;
+
+const load = (k, d, g = genre) => {
+  const key = at(k, g);
+  try { return (key && JSON.parse(localStorage.getItem(key))) ?? d; } catch { return d; }
 };
+// Only real changes count, so an untouched device never overwrites a newer one.
+const save = (k, v, g = genre) => {
+  const key = at(k, g);
+  if (!key) return;
+  const text = JSON.stringify(v);
+  const old = localStorage.getItem(key);
+  if (old === text || (old === null && text === '[]')) return; // an empty new device has nothing to say
+  localStorage.setItem(key, text);
+  if (SYNCED.includes(k)) stamp(k, g);
+};
+const forget = (k, g = genre) => { const key = at(k, g); if (key) localStorage.removeItem(key); };
 const b64 = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const random = () => b64(crypto.getRandomValues(new Uint8Array(48)));
 

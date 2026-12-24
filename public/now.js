@@ -15,7 +15,7 @@ async function readPlayer(why) {
   if (why === 'open' && since < 2000) return;
   lastRead = Date.now();
   reading = true;
-  const at = actions, was = np?.item?.uri;
+  const at = actions, was = np?.item?.uri, asked = genre;
   try {
     const now = await api('GET', '/me/player');
     if (at !== actions) return; // something was pressed since: this answer is out of date
@@ -23,7 +23,7 @@ async function readPlayer(why) {
       item: now.item, playing: !!now.is_playing, progress: now.progress_ms || 0, duration: now.item.duration_ms || 0,
       context: now.context, disallows: now.actions?.disallows || {}, readAt: Date.now()
     } : null;
-    follow(now);
+    if (asked === genre) follow(now); // nothing is written to a genre you switched to meanwhile
     render();
     // One more look when the song should be over. Not again if Spotify still reports the finished one.
     if (!(why === 'ended' && np?.item.uri === was && np.duration - np.progress < 5000)) whenOver();
@@ -148,6 +148,7 @@ function renderSide() {
 }
 
 function render() {
+  renderGenre();
   const cur = current();
   const item = np?.item;
   const from = item && picks().find(p => p.uri === np.context?.uri);

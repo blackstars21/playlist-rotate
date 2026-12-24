@@ -5,7 +5,6 @@ let owned = [];  // ticked playlists you can edit
 let main = null; // every filed song also goes in here
 const later = new Set(); // "Later" songs, until the app is reopened
 let sortSong = null;     // the one on screen
-const MAIN = CONFIG.mainPlaylist || ''; // empty: songs go only into the playlist you tap
 const inPlaylist = new Map(); // playlist id -> its song uris, read once each time Sort opens
 const SHOW_FILED = 20;
 
@@ -67,7 +66,8 @@ async function readLists() {
   const ticked = new Set(picks().map(p => p.id));
   const mine = (await getAll('/me/playlists?limit=50')).filter(p => p && (p.owner?.id === me || p.collaborative));
   owned = mine.filter(p => ticked.has(p.id));
-  main = (MAIN && mine.find(p => p.name === MAIN)) || null;
+  const name = info()?.main; // none: songs go only into the playlist you tap
+  main = (name && mine.find(p => p.name === name)) || null;
 }
 
 const trackInfo = t => about({ name: t.name, artist: t.artists[0].name, image: t.album?.images?.[0]?.url, url: t.external_urls?.spotify });
@@ -152,9 +152,9 @@ async function songsIn(id) {
   return inPlaylist.get(id);
 }
 
-// `relike` is off when the Keep itself is being undone.
-async function unfile(uri, relike = true) {
-  const { [uri]: entry, ...rest } = load('filed', {});
+// `relike` is off when the Keep itself is being undone. `g` is the song's genre, which may not be on screen.
+async function unfile(uri, relike = true, g = genre) {
+  const entry = load('filed', {}, g)[uri];
   if (!entry) return;
   const ids = entry.ids || [entry.id];
   for (const id of ids) {
@@ -162,10 +162,11 @@ async function unfile(uri, relike = true) {
     inPlaylist.get(id)?.delete(uri);
   }
   if (relike && entry.unliked) await api('PUT', '/me/library?uris=' + encodeURIComponent(uri));
-  save('filed', { ...rest, [uri]: false }); // `false`, so another device's copy does not bring it back
-  const keeps = load('keeps', null);
-  if (relike && keeps) save('keeps', { ...keeps, [uri]: entry.song || true });
-  say(ids.length ? `Removed from ${entry.name}.` : 'Back in Liked.');
+  const { [uri]: gone, ...rest } = load('filed', {}, g); // read again: it may have changed meanwhile
+  save('filed', { ...rest, [uri]: false }, g); // `false`, so another device's copy does not bring it back
+  const keeps = load('keeps', null, g);
+  if (relike && keeps) save('keeps', { ...keeps, [uri]: entry.song || true }, g);
+  if (g === genre) say(ids.length ? `Removed from ${entry.name}.` : 'Back in Liked.');
 }
 
 const undoFiling = uri => run(async () => {
@@ -240,7 +241,7 @@ function songBlock(song) {
 
 function playlistBlock(song) {
   const lists = owned.filter(p => p.id !== main?.id).map(p => ({ list: p, label: p.name }));
-  if (main) lists.push({ list: main, label: `Just ${MAIN}` });
+  if (main) lists.push({ list: main, label: `Just ${main.name}` });
   const all = [];
   const rows = lists.map(({ list, label }) => {
     const row = line('button', list.images?.[0]?.url, el('span', 'main', label), iconNode('plus'));
@@ -256,7 +257,7 @@ function playlistBlock(song) {
   remove.setAttribute('aria-label', `Remove ${song.name} from kept songs`);
   all.push(skip, remove);
   return el('div', 'stack', el('div', 'choice', skip, remove), el('div', '', el('h2', 'label', 'Add to playlist'),
-    el('p', 'footnote', main ? `Also goes in ${MAIN}, and leaves Liked Songs.` : 'It then leaves Liked Songs.'),
+    el('p', 'footnote', main ? `Also goes in ${main.name}, and leaves Liked Songs.` : 'It then leaves Liked Songs.'),
     el('div', 'group panel', ...rows)));
 }
 

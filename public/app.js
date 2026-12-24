@@ -8,11 +8,11 @@ const failed = new Set();    // playlists Spotify refused to play this session
 let busy = false;
 let lastAction, lastQuick;   // what "Try again" repeats
 
-const picks = () => load('picks', []);
+const picks = (g = genre) => load('picks', [], g);
 const current = () => picks().find(p => p.id === load('current', null));
 
 function show(view) {
-  for (const v of ['login', 'pick', 'main']) $(v).hidden = v !== view;
+  for (const v of ['login', 'first', 'pick', 'main']) $(v).hidden = v !== view;
 }
 
 // Pop-up message. `undoAction` adds an Undo button to it. `stay` keeps it until OK or the next message.
@@ -211,18 +211,28 @@ async function run(action, quick) {
     busy = false;
     document.body.classList.remove('busy');
     render();
+    tellUnsaved();
   }
 }
 
 async function loadPlaylists() {
   say('Loading playlists…');
-  playlists = (await getAll('/me/playlists?limit=50')).filter(p => p && p.id !== load('findsPlaylist', null)?.id)
+  const finds = findsIds();
+  playlists = (await getAll('/me/playlists?limit=50')).filter(p => p && !finds.has(p.id))
     .map(p => ({ id: p.id, uri: p.uri, name: p.name || '(no name)', total: p.items?.total ?? p.tracks?.total, image: p.images?.[0]?.url }));
-  // Drop deleted picks, refresh names and counts, keep history.
-  save('picks', picks().flatMap(old => {
-    const fresh = playlists.find(p => p.id === old.id);
-    return fresh ? [{ ...old, ...fresh }] : [];
-  }));
+  // Drop deleted picks, refresh names and counts, keep history. For every genre that is here,
+  // so one listing a day is enough for all of them.
+  for (const g of Object.keys(load('genres', {}))) {
+    const old = picks(g);
+    if (!load('ready', false, g) || !old.length) continue;
+    const next = old.flatMap(o => {
+      const fresh = playlists.find(p => p.id === o.id);
+      return fresh ? [{ ...o, ...fresh }] : [];
+    });
+    if (g === genre) save('picks', next);
+    // A genre off screen may be behind another device: stored without a new time, so theirs still wins.
+    else localStorage.setItem(at('picks', g), JSON.stringify(next));
+  }
   say('');
 }
 
@@ -325,7 +335,7 @@ async function bored() {
   if (!next) return nothingToPick();
   const device = await start(next, false, now?.device);
   if (!device) return;
-  if (!playing) return localStorage.removeItem('undo'); // it was not yours, so there is nothing to go back to
+  if (!playing) return forget('undo'); // it was not yours, so there is nothing to go back to
   save('picks', picks().map(p => p.id === playing.id ? { ...p, restUntil: Date.now() + REST_DAYS * DAY } : p));
   save('undo', { ...before, next: next.id, at: Date.now() });
   say(`Playing ${next.name}${where(device)}. ${playing.name} rests 2 weeks.`, false, () => run(undo, true));
@@ -392,7 +402,7 @@ async function undo() {
     if (p.id === before.next && was(p.id)) return { ...p, lastPlayed: was(p.id).lastPlayed };
     return p;
   }));
-  localStorage.removeItem('undo');
+  forget('undo');
   say('Back to ' + back.name);
 }
 
@@ -405,16 +415,20 @@ async function openPicker() {
 async function boot() {
   document.title = $('appname').textContent = $('homename').content = APP_NAME;
   if (!CONFIGURED) { $('setup').hidden = false; return; }
+  const last = load('genre', null);
+  genre = openable(last) ? last : null; // the genre used last, if its data is here
+  const home = () => genre ? 'main' : 'first';
   // Signed-in devices go straight to the app, without a flash of the sign-in screen.
-  show(load('tokens') && !location.search ? 'main' : 'login');
+  show(load('tokens') && !location.search ? home() : 'login');
   const signedIn = !!load('tokens');
   await run(async () => {
     await handleRedirect();
     if (!load('tokens')) return;
-    show('main');
+    show(home());
     resumePending(); // likes that were still waiting when the app closed
     say('Loading…');
     if (!signedIn) await sync(); // a fresh sign-in had no token when run() synced
+    if (!genre) { renderChoices(); lookOld(); return say(''); }
     if (!picks().length) return openPicker();
     // Spotify limits how often playlists can be listed, so names and counts refresh once a day.
     // "Edit playlists" always asks again. Stamped first: a blocked request is not repeated on every open.
@@ -422,7 +436,8 @@ async function boot() {
     save('listedAt', Date.now());
     await loadPlaylists();
   });
-  readPlayer('open');
+  renderChoices();
+  if (genre) readPlayer('open');
 }
 
 $('signin').onclick = $('reauthbtn').onclick = () => run(login);
@@ -435,7 +450,7 @@ $('done').onclick = async () => { await run(async () => { savePicks(); show('mai
 $('play').onclick = () => run(playCurrent, true);
 $('bored').onclick = () => pickNext() ? run(bored, true) : openLists(); // all resting: wake one there
 $('undo').onclick = () => run(undo, true);
-$('retry').onclick = () => run(lastAction, lastQuick);
+$('retry').onclick = () => lastAction && run(lastAction, lastQuick);
 $('toastok').onclick = () => { staying = false; say(''); };
 for (const t in TABS) $('tab-' + t).onclick = () => showTab(t);
 $('toastundo').onclick = () => {

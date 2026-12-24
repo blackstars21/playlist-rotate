@@ -71,9 +71,10 @@ const where = device => device?.is_active === false && device.name ? ` on ${devi
 // Returns the device it plays on, or false when no Spotify app is open.
 // `known` is the active device when the caller just asked, which saves a request.
 // `resume` is the context to continue instead of restarting.
-async function play(body, shuffle, resume, known) {
+// `wanted` is asked again after finding the device: if it says no, nothing is played.
+async function play(body, shuffle, resume, known, wanted = () => true) {
   const device = known?.id && !known.is_restricted ? known : await pickDevice();
-  if (!device) return false;
+  if (!device || !wanted()) return false;
   const on = '?device_id=' + encodeURIComponent(device.id);
   if (resume) {
     const now = await api('GET', '/me/player');

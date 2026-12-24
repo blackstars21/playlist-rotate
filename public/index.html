@@ -46,8 +46,16 @@
   <div class="stack"><button id="signin" class="solid capsule">Connect Spotify</button></div>
 </section>
 
+<section id="first" class="screen" hidden>
+  <h1 class="large">Which music first?</h1>
+  <div id="firstlist" class="choices"></div>
+  <div class="stack end">
+    <button id="firstsignout" class="quiet">Sign out</button>
+  </div>
+</section>
+
 <section id="pick" class="screen" hidden>
-  <h1 class="large">Pick your playlists</h1>
+  <h1 id="picktitle" class="large">Pick your playlists</h1>
   <p class="sub">Turn off Rotate to keep one out of Play and Bored.</p>
   <div id="list"></div>
   <div class="stack end">
@@ -59,6 +67,7 @@
 <div id="main" hidden>
   <div class="side glass">
     <p id="appname">Playlist Rotate</p>
+    <button id="genrebtn" class="glass capsule small" aria-haspopup="dialog" hidden><span id="genrename"></span><svg aria-hidden="true"><use href="#i-chevron"/></svg></button>
     <nav aria-label="Sections" class="glass">
       <button id="tab-now-tab" aria-current="page"><svg aria-hidden="true"><use href="#i-now"/></svg>Now</button>
       <button id="tab-finds"><svg aria-hidden="true"><use href="#i-finds"/></svg>Finds</button>
@@ -186,6 +195,38 @@
   </div>
 </dialog>
 
+<dialog id="genres" aria-labelledby="genrestitle">
+  <div class="sheethead">
+    <h2 id="genrestitle">Genres</h2>
+    <button id="closegenres" class="glass capsule small">Done</button>
+  </div>
+  <div id="genrelist" class="choices"></div>
+</dialog>
+
+<dialog id="move" aria-labelledby="movetitle">
+  <div class="sheethead">
+    <h2 id="movetitle">Bring over</h2>
+    <button id="movecancel" class="glass capsule small">Cancel</button>
+  </div>
+  <div id="movebody" class="stack" role="status"></div>
+</dialog>
+
+<dialog id="genreform" aria-labelledby="formtitle">
+  <div class="sheethead">
+    <h2 id="formtitle">Add genre</h2>
+    <button id="formcancel" class="glass capsule small">Cancel</button>
+  </div>
+  <div class="stack">
+    <label class="field">Name<input id="gname" maxlength="40" autocomplete="off"></label>
+    <label class="field">Main playlist<select id="gmain"></select></label>
+    <label class="field">Artists (commas or new lines)<textarea id="gartists" rows="5" autocorrect="off"></textarea></label>
+    <p id="gfixed" class="footnote" hidden></p>
+    <label class="field">Words to avoid (optional)<input id="gwords" autocomplete="off" autocorrect="off"></label>
+    <p id="gerror" role="alert"></p>
+    <button id="formsave" class="solid capsule">Save</button>
+  </div>
+</dialog>
+
 <div id="toast" class="glass">
   <p id="status" role="status"></p>
   <button id="toastundo" hidden>Undo</button>
@@ -197,10 +238,13 @@
 </div>
 
 <script src="config.js" defer></script>
+<script src="presets.js" defer></script>
 <script src="auth.js" defer></script>
 <script src="sync.js" defer></script>
 <script src="spotify.js" defer></script>
 <script src="app.js" defer></script>
+<script src="genres.js" defer></script>
+<script src="takeover.js" defer></script>
 <script src="finds.js" defer></script>
 <script src="file.js" defer></script>
 <script src="glass.js" defer></script>

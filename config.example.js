@@ -5,6 +5,7 @@ window.CONFIG = {
   "appName": "Playlist Rotate",
   "clientId": "YOUR_SPOTIFY_CLIENT_ID",
   "mainPlaylist": "",
+  // "genreName": "My music", // optional: the name of the first genre, made from this file
   "groups": [
     {
       "label": "Pop, rap and rock",
